@@ -1248,13 +1248,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`\n========================================`);
-  console.log(`  ASCENSO AI — HRMS & Talent Portal`);
-  console.log(`  URL: http://localhost:${PORT}`);
-  console.log(`  DB:  ${DB_PATH}`);
-  console.log(`  Seeded Candidate: ananya.sharma@ascensoai.com / Candidate@2026`);
-  console.log(`  Seeded Recruiter: vikram.nair@ascensoai.com / Recruiter@2026`);
-  console.log(`  Seeded Admin:     admin@ascensoai.com / Admin@2026`);
-  console.log(`========================================\n`);
-});
+const isVercel = Boolean(process.env.VERCEL);
+if (!isVercel) {
+  server.listen(PORT, () => {
+    console.log(`\n========================================`);
+    console.log(`  ASCENSO AI — HRMS & Talent Portal`);
+    console.log(`  URL: http://localhost:${PORT}`);
+    console.log(`  DB:  ${DB_PATH}`);
+    console.log(`  Seeded Candidate: ananya.sharma@ascensoai.com / Candidate@2026`);
+    console.log(`  Seeded Recruiter: vikram.nair@ascensoai.com / Recruiter@2026`);
+    console.log(`  Seeded Admin:     admin@ascensoai.com / Admin@2026`);
+    console.log(`========================================\n`);
+  });
+}
+
+module.exports = server;
