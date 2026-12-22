@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recruiter Login — ASCENSO AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="auth-page navy-bg">
+  <header class="auth-topbar">
+    <a href="/">&larr; Back to ASCENSO AI Home</a>
+    <div style="display:flex;gap:16px;">
+      <a href="/admin-login.html">Admin Login</a>
+      <a href="/candidate-login.html">Candidate Login &rarr;</a>
+    </div>
+  </header>
+
+  <main class="auth-main">
+    <section class="auth-card">
+      <div class="auth-logo-center" id="authLogo"></div>
+      <div style="text-align:center;margin-bottom:8px;">
+        <span class="badge badge-blue">HRMS &amp; ATS Admin</span>
+      </div>
+      <h1>Recruiter Sign In</h1>
+      <p class="auth-sub">Manage hiring pipelines, interviews, job postings &amp; IST logs</p>
+
+      <div class="auth-tabs" id="authTabs">
+        <button type="button" class="auth-tab active" data-tab="signin">Sign In</button>
+        <button type="button" class="auth-tab" data-tab="request">Request Access</button>
+        <button type="button" class="auth-tab" data-tab="reset">Reset</button>
+      </div>
+
+      <div id="authAlert" class="alert"></div>
+
+      <form id="signinForm">
+        <div class="helper-box">
+          <div>
+            <strong>Seeded Recruiter Account</strong>
+            Email: <code>vikram.nair@ascensoai.com</code><br />
+            Password: <code>Recruiter@2026</code>
+          </div>
+          <button type="button" class="helper-fill-btn" id="fillDemoBtn">Fill Credentials</button>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="loginEmail">Recruiter Email</label>
+          <input id="loginEmail" type="email" class="form-input" required placeholder="vikram.nair@ascensoai.com" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="loginPassword">Password</label>
+          <div class="input-password-wrap">
+            <input id="loginPassword" type="password" class="form-input" required placeholder="Enter password" />
+            <button type="button" class="password-toggle" aria-label="Show password">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-orange btn-block">Open Recruiter ATS</button>
+      </form>
+
+      <form id="twoFaForm" style="display:none;">
+        <div class="alert alert-info show" id="twoFaInfo"></div>
+        <div class="form-group">
+          <label class="form-label" for="twoFaCode">6-Digit 2FA Code or Backup Code</label>
+          <input id="twoFaCode" class="form-input" required placeholder="123456" autocomplete="one-time-code" style="text-align:center;font-size:1.15rem;letter-spacing:0.15em;font-weight:700;" />
+        </div>
+        <button type="submit" class="btn btn-orange btn-block" style="margin-bottom:10px;">Verify &amp; Enter ATS</button>
+        <button type="button" class="btn btn-outline-dark btn-block" id="cancel2FaBtn">Back to Sign In</button>
+      </form>
+
+      <form id="requestForm" style="display:none;">
+        <div class="alert alert-info show" style="font-size:0.78rem;">
+          New recruiters require <strong>Admin approval</strong>. Submitting this form notifies the Admin immediately.
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reqName">Full Name *</label>
+          <input id="reqName" class="form-input" required placeholder="Your full name" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reqEmail">Work Email *</label>
+          <input id="reqEmail" type="email" class="form-input" required placeholder="you@company.com" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="reqPhone">Phone</label>
+            <input id="reqPhone" class="form-input" placeholder="+91 98765 43210" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reqTitle">Role / Title</label>
+            <input id="reqTitle" class="form-input" value="Technical Recruiter" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reqPass">Password (min 8 chars) *</label>
+          <input id="reqPass" type="password" class="form-input" required minlength="8" placeholder="Create password" />
+        </div>
+        <button type="submit" class="btn btn-blue btn-block">Request Recruiter Access</button>
+      </form>
+
+      <form id="resetRequestForm" style="display:none;">
+        <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:14px;">Request a 6-digit password reset code for your recruiter account.</p>
+        <div class="form-group">
+          <label class="form-label" for="resetEmail">Recruiter Email</label>
+          <input id="resetEmail" type="email" class="form-input" required placeholder="vikram.nair@ascensoai.com" />
+        </div>
+        <button type="submit" class="btn btn-blue btn-block">Send Reset Code</button>
+      </form>
+
+      <form id="resetConfirmForm" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid var(--border);">
+        <div class="form-group">
+          <label class="form-label" for="resetCode">6-Digit Reset Code</label>
+          <input id="resetCode" class="form-input" required placeholder="000000" maxlength="6" style="letter-spacing:0.2em;text-align:center;font-weight:700;" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="resetNewPass">New Password (min 8 chars)</label>
+          <input id="resetNewPass" type="password" class="form-input" required minlength="8" placeholder="Enter new password" />
+        </div>
+        <button type="submit" class="btn btn-orange btn-block">Update Password</button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="auth-footer">&copy; 2026 ASCENSO AI PVT LIMITED &bull; Enterprise HRMS &amp; ATS</footer>
+
+  <script src="/app.js"></script>
+  <script>
+    document.getElementById('authLogo').innerHTML = Ascenso.LOGO_SVG;
+    Ascenso.wirePasswordToggles();
+    let challengeToken = '';
+
+    const tabs = document.querySelectorAll('.auth-tab');
+    function showTab(name) {
+      Ascenso.setAlert('authAlert', '');
+      tabs.forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+      document.getElementById('signinForm').style.display = name === 'signin' ? 'block' : 'none';
+      document.getElementById('requestForm').style.display = name === 'request' ? 'block' : 'none';
+      document.getElementById('resetRequestForm').style.display = name === 'reset' ? 'block' : 'none';
+      document.getElementById('resetConfirmForm').style.display = 'none';
+      document.getElementById('twoFaForm').style.display = 'none';
+      document.getElementById('authTabs').style.display = 'grid';
+    }
+    tabs.forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+    document.getElementById('cancel2FaBtn').addEventListener('click', () => showTab('signin'));
+
+    document.getElementById('fillDemoBtn').addEventListener('click', () => {
+      document.getElementById('loginEmail').value = 'vikram.nair@ascensoai.com';
+      document.getElementById('loginPassword').value = 'Recruiter@2026';
+    });
+
+    document.getElementById('signinForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await Ascenso.api('/api/auth/login', {
+          method: 'POST',
+          body: {
+            email: document.getElementById('loginEmail').value,
+            password: document.getElementById('loginPassword').value,
+            role: 'recruiter',
+          },
+        });
+        if (res.requires2FA) {
+          challengeToken = res.challengeToken;
+          document.getElementById('signinForm').style.display = 'none';
+          document.getElementById('authTabs').style.display = 'none';
+          document.getElementById('twoFaForm').style.display = 'block';
+          const otpHint = res.devEmailOtp ? `<br/><strong>Local Dev Email OTP:</strong> <code>${res.devEmailOtp}</code>` : '';
+          document.getElementById('twoFaInfo').innerHTML =
+            `Enter the 6-digit Authenticator code, Email OTP, or backup code for <strong>${Ascenso.escapeHtml(res.email)}</strong>.${otpHint}`;
+          return;
+        }
+        location.href = '/recruiter-dashboard.html';
+      } catch (err) {
+        Ascenso.setAlert('authAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+
+    document.getElementById('twoFaForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await Ascenso.api('/api/auth/verify-2fa', {
+          method: 'POST',
+          body: { challengeToken, code: document.getElementById('twoFaCode').value },
+        });
+        location.href = '/recruiter-dashboard.html';
+      } catch (err) {
+        Ascenso.setAlert('authAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+
+    document.getElementById('requestForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await Ascenso.api('/api/auth/register-recruiter', {
+          method: 'POST',
+          body: {
+            fullName: document.getElementById('reqName').value,
+            email: document.getElementById('reqEmail').value,
+            phone: document.getElementById('reqPhone').value,
+            title: document.getElementById('reqTitle').value,
+            password: document.getElementById('reqPass').value,
+          },
+        });
+        document.getElementById('requestForm').reset();
+        showTab('signin');
+        Ascenso.setAlert('authAlert', Ascenso.escapeHtml(res.message), 'success');
+      } catch (err) {
+        Ascenso.setAlert('authAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+
+    document.getElementById('resetRequestForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await Ascenso.api('/api/auth/forgot-password', {
+          method: 'POST',
+          body: { email: document.getElementById('resetEmail').value },
+        });
+        const codeHint = res.devResetCode ? `<br/><strong>Local Dev Reset Code:</strong> <code>${res.devResetCode}</code>` : '';
+        Ascenso.setAlert('authAlert', `${Ascenso.escapeHtml(res.message)}${codeHint}`, 'info');
+        document.getElementById('resetConfirmForm').style.display = 'block';
+      } catch (err) {
+        Ascenso.setAlert('authAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+
+    document.getElementById('resetConfirmForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await Ascenso.api('/api/auth/reset-password', {
+          method: 'POST',
+          body: {
+            email: document.getElementById('resetEmail').value,
+            code: document.getElementById('resetCode').value,
+            newPassword: document.getElementById('resetNewPass').value,
+          },
+        });
+        showTab('signin');
+        Ascenso.setAlert('authAlert', Ascenso.escapeHtml(res.message), 'success');
+      } catch (err) {
+        Ascenso.setAlert('authAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+  </script>
+</body>
+</html>

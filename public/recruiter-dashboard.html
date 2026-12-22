@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recruiter Dashboard — ASCENSO AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body { background: transparent; }
+    .admin-shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar {
+      background:
+        radial-gradient(circle at 18% 12%, rgba(6,182,212,0.3), transparent 45%),
+        radial-gradient(circle at 80% 88%, rgba(236,72,153,0.35), transparent 45%),
+        linear-gradient(180deg, #1e1b4b 0%, #3730a3 52%, #6d28d9 100%);
+      color: var(--white); padding: 20px 16px; display: flex; flex-direction: column;
+      position: sticky; top: 0; height: 100vh; box-shadow: 6px 0 28px rgba(49,46,129,0.18);
+    }
+    .sidebar-brand {
+      background: rgba(255,255,255,0.96); border-radius: var(--radius-sm); padding: 10px 12px;
+      display: flex; align-items: center; gap: 10px; margin-bottom: 22px; color: var(--indigo-950);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.14);
+    }
+    .sidebar-brand strong {
+      font-size: 0.88rem; font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--grad-primary); -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .side-nav { display: grid; gap: 6px; }
+    .side-btn {
+      width: 100%; text-align: left; background: transparent; border: none;
+      color: #e0e7ff; font-size: 0.85rem; font-weight: 600; padding: 11px 14px;
+      border-radius: var(--radius-sm); cursor: pointer; transition: all 0.16s ease;
+    }
+    .side-btn:hover { background: rgba(255,255,255,0.14); color: var(--white); transform: translateX(2px); }
+    .side-btn.active {
+      background: var(--grad-sunset); color: var(--white);
+      box-shadow: 0 6px 18px rgba(244,63,94,0.34);
+    }
+    .sidebar-bottom { margin-top: auto; border-top: 1px solid rgba(255,255,255,0.18); padding-top: 14px; }
+    .sidebar-user { font-size: 0.82rem; margin-bottom: 10px; line-height: 1.3; }
+    .sidebar-user span { display: block; font-size: 0.72rem; color: #f9a8d4; }
+
+    .admin-main { padding: 30px 32px 56px; overflow-x: hidden; }
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+    .page-head h1 { font-size: 1.7rem; color: var(--navy-900); }
+    .page-head p { font-size: 0.86rem; color: var(--text-secondary); }
+    .tab-view { display: none; }
+    .tab-view.active { display: block; }
+
+    .recent-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 14px 0; border-bottom: 1px solid #edf2f7;
+    }
+    .recent-item:last-child { border-bottom: none; }
+    .security-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+
+    @media (max-width: 960px) {
+      .admin-shell { grid-template-columns: 1fr; }
+      .sidebar { position: relative; height: auto; }
+      .security-grid { grid-template-columns: 1fr; }
+      .admin-main { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="admin-shell">
+    <aside class="sidebar">
+      <a href="/" class="sidebar-brand">
+        <span id="sideLogo"></span>
+        <strong>HRMS &amp; ATS</strong>
+      </a>
+
+      <nav class="side-nav">
+        <button type="button" class="side-btn active" data-view="overview">Overview</button>
+        <button type="button" class="side-btn" data-view="applications">Applications</button>
+        <button type="button" class="side-btn" data-view="attendance">Attendance Log (IST)</button>
+        <button type="button" class="side-btn" data-view="ats">ATS Bulk Analyzer</button>
+        <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="sidebar-user">
+          <strong id="recName">Recruiter</strong>
+          <span id="recTitle">Lead Technical Recruiter</span>
+        </div>
+        <button type="button" class="btn btn-orange btn-sm btn-block" id="logoutBtn">Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <!-- OVERVIEW -->
+      <section class="tab-view active" id="view-overview">
+        <div class="page-head">
+          <div>
+            <h1>Recruitment Overview</h1>
+            <p>Real-time hiring pipeline and open requisitions summary for ASCENSO AI PVT LIMITED.</p>
+          </div>
+          <a href="/api/recruiter/export/applications.csv" class="btn btn-outline-dark btn-sm">Export Applications CSV</a>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Open Roles</div><div class="kpi-val" id="ovOpenRoles">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Total Applications</div><div class="kpi-val blue" id="ovTotalApps">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Shortlisted</div><div class="kpi-val" id="ovShortlisted">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Interviews</div><div class="kpi-val orange" id="ovInterviews">0</div></div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="color:var(--navy-900);">Recent Candidate Submissions</h3>
+            <button type="button" class="helper-fill-btn" onclick="switchView('applications')">Manage all applications &rarr;</button>
+          </div>
+          <div id="recentList"></div>
+        </div>
+      </section>
+
+      <!-- APPLICATIONS -->
+      <section class="tab-view" id="view-applications">
+        <div class="page-head">
+          <div>
+            <h1>Candidate Applications</h1>
+            <p>Showing <strong>only recruiter-added candidates</strong>. Add candidates directly with resume OCR &amp; automatic ATS scoring.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-orange btn-sm" id="addCandidateBtn">+ Add Candidate</button>
+            <select id="appStatusFilter" class="form-select" style="width:auto;">
+              <option value="All">All Statuses</option>
+              <option value="Applied">Applied</option>
+              <option value="Shortlisted">Shortlisted</option>
+              <option value="Interview">Interview</option>
+              <option value="Offered">Offered</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+            <a href="/api/recruiter/export/applications.csv" class="btn btn-outline-dark btn-sm">Export CSV</a>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Company Name</th>
+                <th>Candidate Name</th>
+                <th>Role</th>
+                <th>ATS Score</th>
+                <th>Loc</th>
+                <th>JD</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="recAppsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ATTENDANCE LOG (IST) -->
+      <section class="tab-view" id="view-attendance">
+        <div class="page-head">
+          <div>
+            <h1>Attendance Log (IST)</h1>
+            <p id="istSubtitle">Employee check-in and check-out logs synced to Asia/Kolkata (IST).</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-orange btn-sm" id="clockInBtn">+ Record Check-In (IST)</button>
+            <a href="/api/recruiter/export/attendance.csv" class="btn btn-outline-dark btn-sm">Export CSV</a>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Employee</th><th>Department</th><th>Date</th><th>Check In (IST)</th><th>Check Out (IST)</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody id="attendanceBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ATS BULK ANALYZER -->
+      <section class="tab-view" id="view-ats">
+        <div class="page-head">
+          <div>
+            <h1>ATS Bulk Analyzer</h1>
+            <p>Compare candidates ranked by server-side ATS compatibility score for any open role.</p>
+          </div>
+          <select id="bulkJobSelect" class="form-select" style="width:auto;min-width:260px;"></select>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Candidate</th><th>Role</th><th>Experience</th><th>ATS Score</th><th>Status</th></tr></thead>
+            <tbody id="bulkAtsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECURITY (2FA) -->
+      <section class="tab-view" id="view-security">
+        <div class="page-head">
+          <div>
+            <h1>Recruiter Security &amp; 2FA</h1>
+            <p>Protect admin access with Two-Step Authentication, backup codes, and password management.</p>
+          </div>
+        </div>
+        <div class="security-grid">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+              <h3 style="color:var(--navy-900);">Two-Step Authentication (2FA)</h3>
+              <span id="twoFaStatusBadge" class="badge badge-slate">Off</span>
+            </div>
+            <div id="twoFaAlert" class="alert"></div>
+            <div id="twoFaControls"></div>
+          </div>
+          <div class="card">
+            <h3 style="color:var(--navy-900);margin-bottom:14px;">Change Admin Password</h3>
+            <div id="passAlert" class="alert"></div>
+            <form id="changePassForm">
+              <div class="form-group"><label class="form-label">Current Password</label><input id="curPass" type="password" class="form-input" required /></div>
+              <div class="form-group"><label class="form-label">New Password (min 8 chars)</label><input id="newPass" type="password" class="form-input" required minlength="8" /></div>
+              <button type="submit" class="btn btn-blue">Update Password</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="modalClose">&times;</button>
+      <h3 id="modalTitle">Action</h3>
+      <div id="modalBody" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
+    let authState = null;
+    let allApps = [];
+    let allJobs = [];
+
+    function switchView(name) {
+      document.querySelectorAll('.side-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+      document.querySelectorAll('.tab-view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+    }
+    window.switchView = switchView;
+
+    document.querySelectorAll('.side-btn').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await Ascenso.api('/api/auth/logout', { method: 'POST' });
+      location.href = '/';
+    });
+
+    const modal = document.getElementById('modalBackdrop');
+    document.getElementById('modalClose').addEventListener('click', () => modal.classList.remove('open'));
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+    function openModal(title, html, wide = false) {
+      document.querySelector('#modalBackdrop .modal-card').style.width = wide ? 'min(100%, 780px)' : 'min(100%, 540px)';
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalBody').innerHTML = html;
+      modal.classList.add('open');
+    }
+
+    async function loadAll() {
+      authState = await Ascenso.requireAuth('recruiter');
+      if (!authState) return;
+      document.getElementById('recName').textContent = authState.user.full_name;
+      document.getElementById('recTitle').textContent = authState.user.title || 'Recruiter';
+
+      const [overview, appsData, jobsData, attData] = await Promise.all([
+        Ascenso.api('/api/recruiter/overview'),
+        Ascenso.api('/api/recruiter/applications'),
+        Ascenso.api('/api/jobs?includeClosed=1'),
+        Ascenso.api('/api/recruiter/attendance'),
+      ]);
+
+      allApps = appsData.applications;
+      allJobs = jobsData.jobs;
+
+      document.getElementById('ovOpenRoles').textContent = overview.openRoles;
+      document.getElementById('ovTotalApps').textContent = overview.totalApps;
+      document.getElementById('ovShortlisted').textContent = overview.shortlisted;
+      document.getElementById('ovInterviews').textContent = overview.interviews;
+
+      document.getElementById('recentList').innerHTML = overview.recent.map((r) => `
+        <div class="recent-item">
+          <div>
+            <strong style="color:var(--navy-900);">${Ascenso.escapeHtml(r.full_name)}</strong>
+            <div style="font-size:0.79rem;color:var(--text-secondary);">${Ascenso.escapeHtml(r.job_title)} &bull; ${r.experience_years} yrs exp</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <strong style="font-size:0.84rem;color:${r.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">ATS ${r.ats_score}%</strong>
+            <span class="badge ${Ascenso.statusBadgeClass(r.status)}">${Ascenso.escapeHtml(r.status)}</span>
+          </div>
+        </div>
+      `).join('');
+
+      renderAppsTable();
+      renderAttendance(attData);
+      renderBulkAtsSelect();
+      renderSecurityPanel();
+    }
+
+    function renderAppsTable() {
+      const filter = document.getElementById('appStatusFilter').value;
+      const rows = filter === 'All' ? allApps : allApps.filter((a) => a.status === filter);
+      if (!rows.length) {
+        document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:32px;">No recruiter-added candidates found. Click <strong>+ Add Candidate</strong> above to add a candidate.</td></tr>`;
+        return;
+      }
+      document.getElementById('recAppsBody').innerHTML = rows.map((a) => `
+        <tr>
+          <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
+          <td>
+            <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
+            <div style="font-size:0.74rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}${a.phone && a.phone !== '—' ? ' &bull; ' + Ascenso.escapeHtml(a.phone) : ''}</div>
+          </td>
+          <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
+          <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
+          <td style="font-size:0.82rem;">${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
+          <td><button type="button" class="btn btn-outline-dark btn-sm" onclick="viewRecruiterJd(${a.id})">View JD</button></td>
+          <td>
+            <select class="form-select" style="padding:5px 8px;font-size:0.78rem;width:auto;" onchange="updateStatus(${a.id}, this.value)">
+              ${['Applied','Shortlisted','Interview','Offered','Rejected'].map((st) => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+            </select>
+          </td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-outline-dark btn-sm" onclick="viewApplicantResume(${a.id})">View Resume</button>
+              <button class="btn btn-blue btn-sm" onclick="openScheduleModal(${a.id}, '${Ascenso.escapeHtml(a.full_name).replace(/'/g, '')}')">Schedule</button>
+              <button class="btn btn-danger-outline btn-sm" onclick="deleteApplication(${a.id})">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+    document.getElementById('appStatusFilter').addEventListener('change', renderAppsTable);
+
+    window.viewRecruiterJd = function (appId) {
+      const a = allApps.find((x) => x.id === appId);
+      if (!a) return;
+      const jdBody = a.custom_jd || a.job_description || 'No JD provided.';
+      openModal(`JD — ${a.job_title} (${a.current_company || ''})`, `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+          <span class="badge badge-blue">${Ascenso.escapeHtml(a.job_code)}</span>
+          <span class="badge badge-slate">${Ascenso.escapeHtml(a.current_location || a.job_location || '')}</span>
+          <span class="badge badge-green">ATS ${a.ats_score}/100</span>
+        </div>
+        <pre style="white-space:pre-wrap;font-family:inherit;font-size:0.88rem;line-height:1.65;color:var(--text-secondary);background:var(--blue-50);border:1px solid var(--border);border-radius:10px;padding:16px;">${Ascenso.escapeHtml(jdBody)}</pre>
+      `, true);
+    };
+
+    window.deleteApplication = async function (id) {
+      if (!confirm('Remove this candidate from Applications?')) return;
+      await Ascenso.api(`/api/recruiter/applications/${id}`, { method: 'DELETE' });
+      Ascenso.showToast('Candidate removed', 'info');
+      loadAll();
+    };
+
+    document.getElementById('addCandidateBtn').addEventListener('click', () => {
+      const roleSuggestions = allJobs.map((j) => `<option value="${Ascenso.escapeHtml(j.title)}">${Ascenso.escapeHtml(j.job_code)}</option>`).join('');
+      openModal('Add Candidate (Recruiter Only)', `
+        <form id="addCandForm">
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="acCompany">Company Name *</label><input id="acCompany" class="form-input" required placeholder="e.g., Infosys / Ascenso Client" /></div>
+            <div class="form-group"><label class="form-label" for="acName">Candidate Name *</label><input id="acName" class="form-input" required placeholder="Full name" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="acEmail">Email *</label><input id="acEmail" type="email" class="form-input" required placeholder="candidate@gmail.com" /></div>
+            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" placeholder="+91 98765 43210" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="acRole">Role (Type any role or pick suggestion) *</label>
+              <input id="acRole" list="roleSuggestions" class="form-input" required placeholder="e.g., Java Full-Stack Developer" autocomplete="off" />
+              <datalist id="roleSuggestions">${roleSuggestions}</datalist>
+            </div>
+            <div class="form-group"><label class="form-label" for="acLoc">Location *</label><input id="acLoc" class="form-input" required placeholder="Bengaluru (Hybrid)" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="acExp">Experience (Years)</label><input id="acExp" type="number" step="0.5" min="0" class="form-input" value="3" /></div>
+            <div class="form-group"><label class="form-label" for="acStatus">Initial Status</label><select id="acStatus" class="form-select"><option>Applied</option><option>Shortlisted</option><option>Interview</option><option>Offered</option><option>Rejected</option></select></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="acResume">Upload Resume (PDF, DOCX, TXT, or Scanned Image)</label>
+            <div class="file-input-wrap">
+              <input type="file" id="acResume" accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" />
+              <label for="acResume" class="file-btn">Choose File</label>
+              <span class="file-name" id="acResumeName">No file chosen</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="acJd">JD Override (optional — defaults to selected role's JD)</label>
+            <textarea id="acJd" class="form-textarea" style="min-height:80px;" placeholder="Paste client-specific JD here if different from role description..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-orange btn-block" id="acSubmitBtn">Add Candidate &amp; Compute ATS Score</button>
+        </form>
+      `, true);
+
+      let acFile = null;
+      document.getElementById('acResume').addEventListener('change', (e) => {
+        acFile = e.target.files[0] || null;
+        document.getElementById('acResumeName').textContent = acFile ? acFile.name : 'No file chosen';
+      });
+
+      document.getElementById('addCandForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('acSubmitBtn');
+        btn.disabled = true;
+        btn.textContent = 'Saving & Scoring...';
+        try {
+          let resumeBase64 = '';
+          if (acFile) resumeBase64 = await Ascenso.readFileAsBase64(acFile);
+          const roleText = document.getElementById('acRole').value.trim();
+          const matchedJob = allJobs.find((j) => j.title.toLowerCase() === roleText.toLowerCase());
+          const res = await Ascenso.api('/api/recruiter/applications', {
+            method: 'POST',
+            body: {
+              companyName: document.getElementById('acCompany').value,
+              fullName: document.getElementById('acName').value,
+              email: document.getElementById('acEmail').value,
+              phone: document.getElementById('acPhone').value,
+              jobId: matchedJob ? matchedJob.id : null,
+              roleTitle: roleText,
+              location: document.getElementById('acLoc').value,
+              experienceYears: document.getElementById('acExp').value,
+              status: document.getElementById('acStatus').value,
+              customJd: document.getElementById('acJd').value,
+              resumeFileName: acFile ? acFile.name : '',
+              resumeBase64,
+            },
+          });
+          modal.classList.remove('open');
+          Ascenso.showToast(`Candidate added! ATS Score: ${res.atsScore}/100`, 'success');
+          loadAll();
+        } catch (err) {
+          Ascenso.showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Add Candidate & Compute ATS Score';
+        }
+      });
+    });
+
+    window.viewApplicantResume = async function (appId) {
+      openModal('Loading Resume...', '<p style="color:var(--text-muted);">Fetching candidate application and resume preview...</p>', true);
+      try {
+        const data = await Ascenso.api(`/api/applications/${appId}/preview`);
+        const previewBlock = data.canInlinePdf
+          ? `<iframe src="${data.inlineUrl}" title="Resume PDF Preview" style="width:100%;height:460px;border:1px solid var(--border);border-radius:8px;background:#fff;"></iframe>`
+          : (data.canInlineImage
+              ? `<div style="text-align:center;margin-bottom:12px;"><img src="${data.inlineUrl}" alt="Scanned Resume" style="max-width:100%;max-height:380px;border:1px solid var(--border);border-radius:8px;" /></div>` +
+                (data.textContent ? `<details><summary style="font-size:0.82rem;font-weight:700;color:var(--blue-700);cursor:pointer;margin-bottom:8px;">View OCR-Extracted Text</summary><pre style="white-space:pre-wrap;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:12px;font-family:inherit;font-size:0.82rem;max-height:220px;overflow:auto;">${Ascenso.escapeHtml(data.textContent)}</pre></details>` : '')
+              : (data.textContent
+                  ? `<pre style="white-space:pre-wrap;word-wrap:break-word;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:16px;font-family:inherit;font-size:0.86rem;line-height:1.6;max-height:420px;overflow:auto;color:var(--text-primary);">${Ascenso.escapeHtml(data.textContent)}</pre>`
+                  : `<div class="alert alert-info show">Inline preview unavailable for this binary file format. Click Download Resume to open it locally.</div>`));
+
+        openModal(`Resume — ${data.fullName} (${data.originalName})`, `
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;font-size:0.82rem;color:var(--text-secondary);">
+            <div>
+              <strong>${Ascenso.escapeHtml(data.jobTitle)}</strong> (${Ascenso.escapeHtml(data.jobCode)}) &bull;
+              ${data.experienceYears} yrs &bull; Notice: ${Ascenso.escapeHtml(data.noticePeriod || '—')} &bull; CTC: ${Ascenso.escapeHtml(data.expectedCtc || '—')}<br/>
+              ${Ascenso.escapeHtml(data.email)} &bull; ${Ascenso.escapeHtml(data.phone)}
+              ${data.linkedinUrl ? ` &bull; <a href="${Ascenso.escapeHtml(data.linkedinUrl)}" target="_blank" rel="noopener" style="color:var(--blue-700);font-weight:700;">LinkedIn</a>` : ''}
+            </div>
+            ${data.downloadUrl ? `<a href="${data.downloadUrl}" class="btn btn-orange btn-sm">Download Resume &darr;</a>` : ''}
+          </div>
+          ${previewBlock}
+        `, true);
+      } catch (err) {
+        openModal('Preview Error', `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`);
+      }
+    };
+
+    window.updateStatus = async function (id, status) {
+      await Ascenso.api(`/api/recruiter/applications/${id}/status`, { method: 'PATCH', body: { status } });
+      Ascenso.showToast(`Status updated to ${status}`, 'success');
+      loadAll();
+    };
+
+    window.openScheduleModal = function (appId, name) {
+      openModal(`Schedule Interview — ${name}`, `
+        <form id="schedForm">
+          <div class="form-group"><label class="form-label">Round Name</label><input id="schRound" class="form-input" required value="Technical Architecture Round" /></div>
+          <div class="form-group"><label class="form-label">Date &amp; Time (IST)</label><input id="schTime" class="form-input" required placeholder="2026-12-28 03:30 PM IST" /></div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label">Mode</label><select id="schMode" class="form-select"><option>Google Meet</option><option>Zoom</option><option>In-Person (Bengaluru)</option></select></div>
+            <div class="form-group"><label class="form-label">Interviewer(s)</label><input id="schPanel" class="form-input" required value="${Ascenso.escapeHtml(authState.user.full_name)}" /></div>
+          </div>
+          <div class="form-group"><label class="form-label">Meeting Link</label><input id="schLink" type="url" class="form-input" placeholder="https://meet.google.com/..." /></div>
+          <div class="form-group"><label class="form-label">Notes</label><textarea id="schNotes" class="form-textarea" style="min-height:70px;"></textarea></div>
+          <button type="submit" class="btn btn-orange btn-block">Save Interview &amp; Notify Candidate</button>
+        </form>
+      `);
+      document.getElementById('schedForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await Ascenso.api('/api/recruiter/interviews', {
+          method: 'POST',
+          body: {
+            applicationId: appId,
+            roundName: document.getElementById('schRound').value,
+            scheduledForIst: document.getElementById('schTime').value,
+            meetingMode: document.getElementById('schMode').value,
+            interviewer: document.getElementById('schPanel').value,
+            meetingLink: document.getElementById('schLink').value,
+            notes: document.getElementById('schNotes').value,
+          },
+        });
+        modal.classList.remove('open');
+        Ascenso.showToast('Interview scheduled and saved to database!', 'success');
+        loadAll();
+      });
+    };
+
+    function renderAttendance(attData) {
+      document.getElementById('istSubtitle').textContent = `Current Bengaluru Server Time: ${attData.istNow} (${attData.today})`;
+      document.getElementById('attendanceBody').innerHTML = attData.logs.map((l) => `
+        <tr>
+          <td><strong>${Ascenso.escapeHtml(l.employee_name)}</strong></td>
+          <td>${Ascenso.escapeHtml(l.department)}</td>
+          <td>${Ascenso.escapeHtml(l.work_date)}</td>
+          <td>${Ascenso.escapeHtml(l.check_in_ist)}</td>
+          <td>${Ascenso.escapeHtml(l.check_out_ist || '—')}</td>
+          <td><span class="badge ${Ascenso.statusBadgeClass(l.status)}">${Ascenso.escapeHtml(l.status)}</span></td>
+          <td>
+            ${!l.check_out_ist ? `<button class="btn btn-outline-dark btn-sm" onclick="clockOut(${l.id})">Clock Out</button>` : 'Done'}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('clockInBtn').addEventListener('click', () => {
+      openModal('Record Employee Check-In (IST)', `
+        <form id="attForm">
+          <div class="form-group"><label class="form-label">Employee Name</label><input id="attName" class="form-input" required value="${Ascenso.escapeHtml(authState.user.full_name)}" /></div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label">Department</label><input id="attDept" class="form-input" required value="Talent Acquisition" /></div>
+            <div class="form-group"><label class="form-label">Status</label><select id="attStatus" class="form-select"><option>Present</option><option>Late</option><option>Remote</option></select></div>
+          </div>
+          <div class="form-group"><label class="form-label">Notes</label><input id="attNotes" class="form-input" placeholder="Bengaluru HQ / Remote" /></div>
+          <button type="submit" class="btn btn-orange btn-block">Clock In Now (IST)</button>
+        </form>
+      `);
+      document.getElementById('attForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await Ascenso.api('/api/recruiter/attendance', {
+          method: 'POST',
+          body: {
+            employeeName: document.getElementById('attName').value,
+            department: document.getElementById('attDept').value,
+            status: document.getElementById('attStatus').value,
+            notes: document.getElementById('attNotes').value,
+          },
+        });
+        modal.classList.remove('open');
+        Ascenso.showToast('Attendance logged in IST', 'success');
+        loadAll();
+      });
+    });
+
+    window.clockOut = async function (id) {
+      await Ascenso.api(`/api/recruiter/attendance/${id}/checkout`, { method: 'PATCH' });
+      Ascenso.showToast('Clocked out (IST)', 'success');
+      loadAll();
+    };
+
+    function renderBulkAtsSelect() {
+      const sel = document.getElementById('bulkJobSelect');
+      sel.innerHTML = `<option value="All">All Open Roles</option>` + allJobs.map((j) => `<option value="${j.id}">${Ascenso.escapeHtml(j.title)}</option>`).join('');
+      sel.onchange = renderBulkAts;
+      renderBulkAts();
+    }
+
+    function renderBulkAts() {
+      const jid = document.getElementById('bulkJobSelect').value;
+      const filtered = (jid === 'All' ? allApps : allApps.filter((a) => String(a.job_id) === jid))
+        .slice()
+        .sort((a, b) => b.ats_score - a.ats_score);
+      if (!filtered.length) {
+        document.getElementById('bulkAtsBody').innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:26px;">No candidates have applied for this role yet.</td></tr>';
+        return;
+      }
+      document.getElementById('bulkAtsBody').innerHTML = filtered.map((a, i) => `
+        <tr>
+          <td><strong>#${i + 1}</strong></td>
+          <td><strong>${Ascenso.escapeHtml(a.full_name)}</strong></td>
+          <td>${Ascenso.escapeHtml(a.job_title)}</td>
+          <td>${a.experience_years} yrs</td>
+          <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
+          <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    function renderSecurityPanel() {
+      const enabled = authState.user.two_fa_enabled;
+      const badge = document.getElementById('twoFaStatusBadge');
+      badge.className = `badge ${enabled ? 'badge-green' : 'badge-slate'}`;
+      badge.textContent = enabled ? 'Enabled' : 'Disabled';
+      const el = document.getElementById('twoFaControls');
+      if (!enabled) {
+        el.innerHTML = `
+          <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:14px;">Require a 6-digit Authenticator app or Email OTP code for every recruiter sign-in.</p>
+          <button type="button" class="btn btn-orange" id="start2FaBtn">Enable Two-Step Authentication</button>
+          <div id="setup2FaArea" style="margin-top:16px;"></div>
+        `;
+        document.getElementById('start2FaBtn').addEventListener('click', async () => {
+          const data = await Ascenso.api('/api/auth/2fa/setup', { method: 'POST' });
+          document.getElementById('setup2FaArea').innerHTML = `
+            <div class="alert alert-info show">
+              <strong>TOTP Secret:</strong> <code>${Ascenso.escapeHtml(data.secret)}</code>
+              ${data.currentCodeHint ? `<br/><strong>Current TOTP Code (local dev hint):</strong> <code>${data.currentCodeHint}</code>` : ''}
+            </div>
+            <form id="confirm2FaForm">
+              <div class="form-group"><label class="form-label">Enter 6-Digit Code</label><input id="actCode" class="form-input" required maxlength="6" /></div>
+              <button type="submit" class="btn btn-blue">Verify &amp; Activate 2FA</button>
+            </form>
+          `;
+          document.getElementById('confirm2FaForm').addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            try {
+              const res = await Ascenso.api('/api/auth/2fa/enable', { method: 'POST', body: { code: document.getElementById('actCode').value } });
+              authState.user.two_fa_enabled = true;
+              authState.backupCodesRemaining = res.backupCodes.length;
+              renderSecurityPanel();
+              Ascenso.setAlert('twoFaAlert', `<strong>2FA Enabled!</strong> Save backup codes:<div class="backup-grid">${res.backupCodes.map((c) => `<div class="backup-code">${c}</div>`).join('')}</div>`, 'success');
+            } catch (err) {
+              Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(err.message), 'error');
+            }
+          });
+        });
+      } else {
+        el.innerHTML = `
+          <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:14px;">2FA is active. Backup codes remaining: <strong>${authState.backupCodesRemaining}</strong></p>
+          <form id="dis2FaForm">
+            <div class="form-group"><label class="form-label">Current Password</label><input id="disPass" type="password" class="form-input" required /></div>
+            <button type="submit" class="btn btn-danger-outline">Disable 2FA</button>
+          </form>
+        `;
+        document.getElementById('dis2FaForm').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          try {
+            const res = await Ascenso.api('/api/auth/2fa/disable', { method: 'POST', body: { password: document.getElementById('disPass').value } });
+            authState.user.two_fa_enabled = false;
+            Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(res.message), 'info');
+            renderSecurityPanel();
+          } catch (err) {
+            Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(err.message), 'error');
+          }
+        });
+      }
+    }
+
+    document.getElementById('changePassForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await Ascenso.api('/api/auth/change-password', {
+          method: 'POST',
+          body: {
+            currentPassword: document.getElementById('curPass').value,
+            newPassword: document.getElementById('newPass').value,
+          },
+        });
+        document.getElementById('changePassForm').reset();
+        Ascenso.setAlert('passAlert', Ascenso.escapeHtml(res.message), 'success');
+      } catch (err) {
+        Ascenso.setAlert('passAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+
+    loadAll();
+  </script>
+</body>
+</html>

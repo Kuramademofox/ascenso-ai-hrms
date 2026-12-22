@@ -1,0 +1,1260 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { URL } = require('node:url');
+const { db, DB_PATH, UPLOAD_DIR } = require('./lib/db');
+const {
+  hashPassword,
+  verifyPassword,
+  randomToken,
+  sha256,
+  generateNumericOTP,
+  generateBackupCodes,
+  generateTOTPSecret,
+  generateTOTP,
+  verifyTOTP,
+  buildOtpAuthURI,
+  parseCookies,
+} = require('./lib/auth');
+const { analyzeResume } = require('./lib/ats');
+const { extractTextFromBuffer, extractTextFromFile } = require('./lib/resumeParser');
+
+const PORT = Number(process.env.PORT) || 3000;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const SESSION_COOKIE = 'ascenso_session';
+const SESSION_TTL_HOURS = 24 * 7;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+  '.ico': 'image/x-icon',
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function sendJSON(res, status, data, extraHeaders = {}) {
+  const payload = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  });
+  res.end(payload);
+}
+
+function sendCSV(res, filename, rows) {
+  const csv = rows
+    .map((row) =>
+      row
+        .map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`)
+        .join(',')
+    )
+    .join('\r\n');
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(csv);
+}
+
+function readJSONBody(req, maxBytes = 12 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error('Request payload too large (max 8MB).'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new Error('Invalid JSON body.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sanitizeUser(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    full_name: user.full_name,
+    email: user.email,
+    role: user.role,
+    title: user.title,
+    phone: user.phone,
+    location: user.location,
+    experience_years: user.experience_years,
+    skills: user.skills,
+    linkedin_url: user.linkedin_url,
+    approval_status: user.approval_status || 'Approved',
+    two_fa_enabled: Boolean(user.two_fa_enabled),
+    created_at: user.created_at,
+  };
+}
+
+function createSession(userId, userAgent = '') {
+  const rawToken = randomToken(32);
+  const tokenHash = sha256(rawToken);
+  const expiresAt = new Date(Date.now() + SESSION_TTL_HOURS * 3600 * 1000).toISOString();
+  db.prepare(`
+    INSERT INTO sessions (user_id, token_hash, user_agent, expires_at)
+    VALUES (?, ?, ?, ?)
+  `).run(userId, tokenHash, String(userAgent).slice(0, 180), expiresAt);
+  const cookie = `${SESSION_COOKIE}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_HOURS * 3600}`;
+  return { rawToken, cookie };
+}
+
+function getAuthenticatedSession(req) {
+  const cookies = parseCookies(req.headers.cookie);
+  const rawToken = cookies[SESSION_COOKIE];
+  if (!rawToken) return null;
+  const tokenHash = sha256(rawToken);
+  const session = db.prepare(`
+    SELECT s.id as session_id, s.expires_at, u.*
+    FROM sessions s
+    JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ?
+  `).get(tokenHash);
+  if (!session) return null;
+  if (new Date(session.expires_at).getTime() < Date.now()) {
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(session.session_id);
+    return null;
+  }
+  return session;
+}
+
+function clearSessionCookie() {
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+}
+
+function getCurrentISTString() {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date()).toUpperCase() + ' IST';
+}
+
+function getTodayISTDate() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function saveUploadedResume(originalName, base64Data) {
+  if (!originalName || !base64Data) return { originalName: '', storedName: '' };
+  const ext = path.extname(originalName).toLowerCase();
+  const allowed = new Set(['.pdf', '.doc', '.docx', '.txt', '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tif', '.tiff']);
+  if (!allowed.has(ext)) {
+    throw new Error('Only PDF, DOC, DOCX, TXT, or scanned image resumes (PNG, JPG, WEBP, BMP, TIFF) are allowed.');
+  }
+  const cleanBase = path.basename(originalName, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+  const storedName = `${Date.now()}_${randomToken(4)}_${cleanBase}${ext}`;
+  const rawBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+  const buffer = Buffer.from(rawBase64, 'base64');
+  if (buffer.length > 8 * 1024 * 1024) {
+    throw new Error('Resume file must be 8MB or smaller.');
+  }
+  fs.writeFileSync(path.join(UPLOAD_DIR, storedName), buffer);
+  return { originalName: path.basename(originalName), storedName };
+}
+
+function serveStaticFile(req, res, pathname) {
+  let target = pathname === '/' ? '/index.html' : pathname;
+  // Clean URL shortcuts
+  if (!path.extname(target)) {
+    const htmlCandidate = path.join(PUBLIC_DIR, `${target.replace(/^\/+/, '')}.html`);
+    if (fs.existsSync(htmlCandidate)) {
+      target = `/${target.replace(/^\/+/, '')}.html`;
+    }
+  }
+  const resolved = path.resolve(PUBLIC_DIR, `.${target}`);
+  if (!resolved.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+  if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('Not Found');
+  }
+  const ext = path.extname(resolved).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  fs.createReadStream(resolved).pipe(res);
+}
+
+async function handleAPI(req, res, url) {
+  const { pathname, searchParams } = url;
+  const method = req.method;
+
+  // ---------- PUBLIC STATS & JOBS ----------
+  if (method === 'GET' && pathname === '/api/stats') {
+    const openRoles = db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Open'").get().c;
+    const totalApps = db.prepare('SELECT COUNT(*) as c FROM applications').get().c;
+    const shortlisted = db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'Shortlisted'").get().c;
+    const interviews = db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'Interview'").get().c;
+    return sendJSON(res, 200, {
+      openRoles,
+      activeApplicants: totalApps,
+      shortlisted,
+      interviews,
+      istTime: getCurrentISTString(),
+      dbEngine: 'SQLite',
+    });
+  }
+
+  if (method === 'GET' && pathname === '/api/jobs') {
+    const q = (searchParams.get('q') || '').trim().toLowerCase();
+    const dept = (searchParams.get('department') || '').trim();
+    const loc = (searchParams.get('location') || '').trim();
+    const includeClosed = searchParams.get('includeClosed') === '1';
+
+    let rows = includeClosed
+      ? db.prepare('SELECT * FROM jobs ORDER BY id ASC').all()
+      : db.prepare("SELECT * FROM jobs WHERE status = 'Open' ORDER BY id ASC").all();
+
+    if (q) {
+      rows = rows.filter(
+        (j) =>
+          j.title.toLowerCase().includes(q) ||
+          j.department.toLowerCase().includes(q) ||
+          j.description.toLowerCase().includes(q) ||
+          j.job_code.toLowerCase().includes(q)
+      );
+    }
+    if (dept && dept !== 'All') rows = rows.filter((j) => j.department === dept);
+    if (loc && loc !== 'All') rows = rows.filter((j) => j.location === loc);
+
+    const allOpen = db.prepare("SELECT department, location FROM jobs WHERE status = 'Open'").all();
+    const departments = [...new Set(allOpen.map((r) => r.department))].sort();
+    const locations = [...new Set(allOpen.map((r) => r.location))].sort();
+    return sendJSON(res, 200, { jobs: rows, departments, locations });
+  }
+
+  // ---------- ATS ANALYZER (SUPPORTS REAL TXT / DOCX / PDF FILES) ----------
+  if (method === 'POST' && pathname === '/api/ats/analyze') {
+    const body = await readJSONBody(req);
+    const { jobDescription = '', yearsExp = 0, fileName = '', fileBase64 = '' } = body;
+    let resumeText = String(body.resumeText || '').trim();
+    let parseMethod = resumeText ? 'pasted-text' : 'none';
+
+    if (fileName && fileBase64) {
+      const rawBase64 = fileBase64.includes(',') ? fileBase64.split(',')[1] : fileBase64;
+      const buf = Buffer.from(rawBase64, 'base64');
+      const parsed = extractTextFromBuffer(buf, fileName);
+      if (parsed.text) {
+        resumeText = parsed.text;
+        parseMethod = parsed.method;
+      } else {
+        parseMethod = parsed.method;
+      }
+    }
+
+    if (!jobDescription.trim()) {
+      return sendJSON(res, 400, { error: 'Job description is required.' });
+    }
+    if (!resumeText) {
+      return sendJSON(res, 400, {
+        error: parseMethod === 'pdf-scanned-or-unsupported'
+          ? 'This PDF appears to be scanned/image-based or uses custom encoding. Paste your resume text directly or upload a .docx/.txt file.'
+          : 'Please paste your resume text or upload a readable .txt, .docx, or text-based .pdf file.',
+      });
+    }
+
+    const result = analyzeResume(resumeText, jobDescription, yearsExp);
+    return sendJSON(res, 200, {
+      ...result,
+      parseMethod,
+      extractedChars: resumeText.length,
+      extractedPreview: resumeText.slice(0, 600),
+    });
+  }
+
+  // ---------- AUTH: REGISTER (CANDIDATE) ----------
+  if (method === 'POST' && pathname === '/api/auth/register') {
+    const body = await readJSONBody(req);
+    const fullName = String(body.fullName || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    const phone = String(body.phone || '').trim();
+
+    if (!fullName || !email || !email.includes('@')) {
+      return sendJSON(res, 400, { error: 'Valid full name and email are required.' });
+    }
+    if (password.length < 8) {
+      return sendJSON(res, 400, { error: 'Password must be at least 8 characters long.' });
+    }
+    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    if (existing) {
+      return sendJSON(res, 409, { error: 'An account with this email already exists.' });
+    }
+
+    const result = db.prepare(`
+      INSERT INTO users (full_name, email, password_hash, role, phone, title)
+      VALUES (?, ?, ?, 'candidate', ?, 'Candidate')
+    `).run(fullName, email, hashPassword(password), phone);
+
+    // Link any previous guest applications submitted with this email
+    db.prepare('UPDATE applications SET user_id = ? WHERE lower(email) = ? AND user_id IS NULL').run(
+      result.lastInsertRowid,
+      email
+    );
+
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(result.lastInsertRowid);
+    const { cookie } = createSession(user.id, req.headers['user-agent']);
+    return sendJSON(res, 201, { user: sanitizeUser(user) }, { 'Set-Cookie': cookie });
+  }
+
+  // ---------- AUTH: REQUEST RECRUITER ACCESS (ADMIN APPROVAL REQUIRED) ----------
+  if (method === 'POST' && pathname === '/api/auth/register-recruiter') {
+    const body = await readJSONBody(req);
+    const fullName = String(body.fullName || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
+    const phone = String(body.phone || '').trim();
+    const title = String(body.title || 'Recruiter').trim();
+    const password = String(body.password || '');
+
+    if (!fullName || !email || !email.includes('@')) {
+      return sendJSON(res, 400, { error: 'Valid full name and work email are required.' });
+    }
+    if (password.length < 8) {
+      return sendJSON(res, 400, { error: 'Password must be at least 8 characters long.' });
+    }
+    if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) {
+      return sendJSON(res, 409, { error: 'An account or pending request with this email already exists.' });
+    }
+
+    const r = db.prepare(`
+      INSERT INTO users (full_name, email, password_hash, role, approval_status, phone, title)
+      VALUES (?, ?, ?, 'recruiter', 'Pending', ?, ?)
+    `).run(fullName, email, hashPassword(password), phone, title);
+
+    db.prepare(`
+      INSERT INTO notifications (recipient_role, type, title, message, related_user_id)
+      VALUES ('admin', 'recruiter_request', ?, ?, ?)
+    `).run(
+      'New Recruiter Approval Request',
+      `${fullName} (${email}) requested Recruiter access as "${title}".`,
+      r.lastInsertRowid
+    );
+
+    console.log(`[ADMIN NOTIFICATION] New recruiter request: ${fullName} <${email}> — pending Admin approval.`);
+    return sendJSON(res, 201, {
+      message: 'Your recruiter access request has been submitted and the Admin has been notified. You can sign in once approved.',
+      approvalStatus: 'Pending',
+    });
+  }
+
+  // ---------- AUTH: LOGIN (WITH 2FA SUPPORT) ----------
+  if (method === 'POST' && pathname === '/api/auth/login') {
+    const body = await readJSONBody(req);
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    const expectedRole = body.role ? String(body.role) : null;
+
+    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      return sendJSON(res, 401, { error: 'Invalid email or password.' });
+    }
+    if (expectedRole && user.role !== expectedRole) {
+      return sendJSON(res, 403, { error: `This account is registered as a ${user.role}. Please use the ${user.role} login portal.` });
+    }
+    if (user.role === 'recruiter' && user.approval_status === 'Pending') {
+      return sendJSON(res, 403, { error: 'Your recruiter account is pending Admin approval. The Admin has been notified.' });
+    }
+    if (user.role === 'recruiter' && user.approval_status === 'Rejected') {
+      return sendJSON(res, 403, { error: 'Your recruiter access request was rejected by the Admin.' });
+    }
+
+    if (user.two_fa_enabled) {
+      const challengeToken = randomToken(24);
+      const emailOtp = generateNumericOTP(6);
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      db.prepare(`
+        INSERT INTO two_fa_challenges (user_id, challenge_token_hash, email_otp_hash, expires_at)
+        VALUES (?, ?, ?, ?)
+      `).run(user.id, sha256(challengeToken), sha256(emailOtp), expiresAt);
+
+      console.log(`[2FA OTP] ${user.email} -> Email OTP: ${emailOtp} (valid 10 min)`);
+      return sendJSON(res, 200, {
+        requires2FA: true,
+        challengeToken,
+        email: user.email,
+        // Exposed only when SMTP isn't configured so local testing works seamlessly
+        devEmailOtp: process.env.SMTP_HOST ? undefined : emailOtp,
+      });
+    }
+
+    const { cookie } = createSession(user.id, req.headers['user-agent']);
+    return sendJSON(res, 200, { user: sanitizeUser(user) }, { 'Set-Cookie': cookie });
+  }
+
+  // ---------- AUTH: VERIFY 2FA (TOTP / EMAIL OTP / BACKUP CODE) ----------
+  if (method === 'POST' && pathname === '/api/auth/verify-2fa') {
+    const body = await readJSONBody(req);
+    const challengeToken = String(body.challengeToken || '');
+    const code = String(body.code || '').trim().toUpperCase();
+
+    if (!challengeToken || !code) {
+      return sendJSON(res, 400, { error: 'Challenge token and verification code are required.' });
+    }
+
+    const challenge = db.prepare(`
+      SELECT c.*, u.*
+      FROM two_fa_challenges c
+      JOIN users u ON u.id = c.user_id
+      WHERE c.challenge_token_hash = ?
+    `).get(sha256(challengeToken));
+
+    if (!challenge) {
+      return sendJSON(res, 401, { error: 'Invalid or expired 2FA session. Please sign in again.' });
+    }
+    if (new Date(challenge.expires_at).getTime() < Date.now() || challenge.attempts >= 5) {
+      db.prepare('DELETE FROM two_fa_challenges WHERE challenge_token_hash = ?').run(sha256(challengeToken));
+      return sendJSON(res, 401, { error: '2FA challenge expired or too many attempts. Please sign in again.' });
+    }
+
+    const cleanDigits = code.replace(/\s+/g, '');
+    const matchesTOTP = challenge.two_fa_secret && verifyTOTP(challenge.two_fa_secret, cleanDigits);
+    const matchesEmailOtp = sha256(cleanDigits) === challenge.email_otp_hash;
+
+    let matchesBackup = false;
+    let remainingBackups = [];
+    try {
+      const storedHashes = JSON.parse(challenge.two_fa_backup_codes || '[]');
+      const codeHash = sha256(code);
+      if (storedHashes.includes(codeHash)) {
+        matchesBackup = true;
+        remainingBackups = storedHashes.filter((h) => h !== codeHash);
+      }
+    } catch {
+      remainingBackups = [];
+    }
+
+    if (!matchesTOTP && !matchesEmailOtp && !matchesBackup) {
+      db.prepare('UPDATE two_fa_challenges SET attempts = attempts + 1 WHERE challenge_token_hash = ?').run(sha256(challengeToken));
+      return sendJSON(res, 401, { error: 'Invalid 2FA verification code.' });
+    }
+
+    if (matchesBackup) {
+      db.prepare('UPDATE users SET two_fa_backup_codes = ? WHERE id = ?').run(
+        JSON.stringify(remainingBackups),
+        challenge.user_id
+      );
+    }
+
+    db.prepare('DELETE FROM two_fa_challenges WHERE challenge_token_hash = ?').run(sha256(challengeToken));
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(challenge.user_id);
+    const { cookie } = createSession(user.id, req.headers['user-agent']);
+    return sendJSON(res, 200, { user: sanitizeUser(user), usedBackupCode: matchesBackup }, { 'Set-Cookie': cookie });
+  }
+
+  // ---------- AUTH: LOGOUT ----------
+  if (method === 'POST' && pathname === '/api/auth/logout') {
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies[SESSION_COOKIE]) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(cookies[SESSION_COOKIE]));
+    }
+    return sendJSON(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie() });
+  }
+
+  // ---------- AUTH: SESSION STATUS (NO 401 NOISE FOR PUBLIC PAGES) ----------
+  if (method === 'GET' && pathname === '/api/auth/session') {
+    const session = getAuthenticatedSession(req);
+    return sendJSON(res, 200, {
+      authenticated: Boolean(session),
+      user: session ? sanitizeUser(session) : null,
+    });
+  }
+
+  // ---------- AUTH: ME ----------
+  if (method === 'GET' && pathname === '/api/auth/me') {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const sessions = db.prepare('SELECT id, user_agent, created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY id DESC').all(session.id);
+    const backupCount = JSON.parse(session.two_fa_backup_codes || '[]').length;
+    return sendJSON(res, 200, {
+      user: sanitizeUser(session),
+      currentSessionId: session.session_id,
+      activeSessions: sessions,
+      backupCodesRemaining: backupCount,
+    });
+  }
+
+  // ---------- AUTH: FORGOT PASSWORD ----------
+  if (method === 'POST' && pathname === '/api/auth/forgot-password') {
+    const body = await readJSONBody(req);
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return sendJSON(res, 400, { error: 'Please enter a valid email address.' });
+    }
+    const user = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email);
+    let devResetCode;
+    if (user) {
+      const otp = generateNumericOTP(6);
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(user.id);
+      db.prepare('INSERT INTO password_resets (user_id, otp_hash, expires_at) VALUES (?, ?, ?)').run(
+        user.id,
+        sha256(otp),
+        expiresAt
+      );
+      console.log(`[PASSWORD RESET OTP] ${user.email} -> ${otp} (valid 15 min)`);
+      if (!process.env.SMTP_HOST) devResetCode = otp;
+    }
+    return sendJSON(res, 200, {
+      message: 'If that email exists in our database, a 6-digit password reset code has been generated.',
+      devResetCode,
+    });
+  }
+
+  // ---------- AUTH: RESET PASSWORD ----------
+  if (method === 'POST' && pathname === '/api/auth/reset-password') {
+    const body = await readJSONBody(req);
+    const email = String(body.email || '').trim().toLowerCase();
+    const code = String(body.code || '').replace(/\s+/g, '');
+    const newPassword = String(body.newPassword || '');
+
+    if (!email || !/^\d{6}$/.test(code)) {
+      return sendJSON(res, 400, { error: 'Email and 6-digit reset code are required.' });
+    }
+    if (newPassword.length < 8) {
+      return sendJSON(res, 400, { error: 'New password must be at least 8 characters.' });
+    }
+
+    const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    if (!user) return sendJSON(res, 400, { error: 'Invalid reset code or email.' });
+
+    const reset = db.prepare(`
+      SELECT * FROM password_resets
+      WHERE user_id = ? AND used = 0
+      ORDER BY id DESC LIMIT 1
+    `).get(user.id);
+
+    if (!reset || reset.otp_hash !== sha256(code) || new Date(reset.expires_at).getTime() < Date.now()) {
+      return sendJSON(res, 400, { error: 'Reset code is invalid or expired.' });
+    }
+
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), user.id);
+    db.prepare('UPDATE password_resets SET used = 1 WHERE id = ?').run(reset.id);
+    // Invalidate all existing sessions after password reset
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+    return sendJSON(res, 200, { message: 'Password updated successfully. Please sign in with your new password.' });
+  }
+
+  // ---------- AUTH: CHANGE PASSWORD (AUTHENTICATED) ----------
+  if (method === 'POST' && pathname === '/api/auth/change-password') {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const body = await readJSONBody(req);
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+    if (!verifyPassword(currentPassword, session.password_hash)) {
+      return sendJSON(res, 400, { error: 'Current password is incorrect.' });
+    }
+    if (newPassword.length < 8) {
+      return sendJSON(res, 400, { error: 'New password must be at least 8 characters.' });
+    }
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), session.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(session.id, session.session_id);
+    return sendJSON(res, 200, { message: 'Password changed and other sessions signed out.' });
+  }
+
+  // ---------- AUTH: 2FA SETUP / ENABLE / DISABLE ----------
+  if (method === 'POST' && pathname === '/api/auth/2fa/setup') {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const secret = generateTOTPSecret();
+    db.prepare('UPDATE users SET two_fa_pending_secret = ? WHERE id = ?').run(secret, session.id);
+    const otpauthUri = buildOtpAuthURI(secret, session.email);
+    return sendJSON(res, 200, {
+      secret,
+      otpauthUri,
+      currentCodeHint: process.env.NODE_ENV === 'production' ? undefined : generateTOTP(secret),
+    });
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/2fa/enable') {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const body = await readJSONBody(req);
+    const code = String(body.code || '').replace(/\s+/g, '');
+    const pendingSecret = session.two_fa_pending_secret;
+    if (!pendingSecret) {
+      return sendJSON(res, 400, { error: 'Start 2FA setup first.' });
+    }
+    if (!verifyTOTP(pendingSecret, code)) {
+      return sendJSON(res, 400, { error: 'Invalid 6-digit authenticator code. Try the current code.' });
+    }
+    const backupCodes = generateBackupCodes(6);
+    const hashedBackups = backupCodes.map((c) => sha256(c));
+    db.prepare(`
+      UPDATE users
+      SET two_fa_enabled = 1, two_fa_secret = ?, two_fa_pending_secret = '', two_fa_backup_codes = ?
+      WHERE id = ?
+    `).run(pendingSecret, JSON.stringify(hashedBackups), session.id);
+    return sendJSON(res, 200, { message: 'Two-step authentication enabled!', backupCodes });
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/2fa/disable') {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const body = await readJSONBody(req);
+    if (!verifyPassword(String(body.password || ''), session.password_hash)) {
+      return sendJSON(res, 400, { error: 'Incorrect password.' });
+    }
+    db.prepare(`
+      UPDATE users
+      SET two_fa_enabled = 0, two_fa_secret = '', two_fa_pending_secret = '', two_fa_backup_codes = '[]'
+      WHERE id = ?
+    `).run(session.id);
+    return sendJSON(res, 200, { message: 'Two-step authentication disabled.' });
+  }
+
+  // ---------- SESSION REVOCATION ----------
+  if (method === 'DELETE' && pathname.startsWith('/api/auth/sessions/')) {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const id = Number(pathname.split('/').pop());
+    db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(id, session.id);
+    return sendJSON(res, 200, { ok: true });
+  }
+
+  // ---------- SUBMIT APPLICATION (PUBLIC OR LOGGED-IN) ----------
+  if (method === 'POST' && pathname === '/api/applications') {
+    const session = getAuthenticatedSession(req);
+    const body = await readJSONBody(req);
+    const jobId = Number(body.jobId);
+    const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(jobId);
+    if (!job) return sendJSON(res, 404, { error: 'Selected job posting not found.' });
+
+    const fullName = String(body.fullName || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
+    const phone = String(body.phone || '').trim();
+    const experienceYears = Number(body.experienceYears) || 0;
+    const currentCompany = String(body.currentCompany || '').trim();
+    const currentLocation = String(body.currentLocation || '').trim();
+    const noticePeriod = String(body.noticePeriod || '30 Days').trim();
+    const expectedCtc = String(body.expectedCtc || '').trim();
+    const workMode = String(body.workMode || 'Hybrid').trim();
+    const linkedinUrl = String(body.linkedinUrl || '').trim();
+    const coverNote = String(body.coverNote || '').trim();
+    const resumeText = String(body.resumeText || '').trim();
+
+    if (!fullName || !email || !email.includes('@') || !phone) {
+      return sendJSON(res, 400, { error: 'Full name, valid email, and phone number are required.' });
+    }
+
+    let uploaded = { originalName: '', storedName: '' };
+    let extractedResumeText = resumeText;
+    let parseMethod = resumeText ? 'manual' : 'none';
+    if (body.resumeBase64 && body.resumeFileName) {
+      uploaded = saveUploadedResume(body.resumeFileName, body.resumeBase64);
+      const savedPath = path.join(UPLOAD_DIR, uploaded.storedName);
+      const parsed = extractTextFromFile(savedPath, uploaded.originalName);
+      if (parsed.text) {
+        extractedResumeText = parsed.text;
+        parseMethod = parsed.method;
+      } else {
+        parseMethod = parsed.method;
+      }
+    }
+
+    const atsInput = extractedResumeText || `${fullName} ${currentCompany} ${coverNote} ${experienceYears} years experience`;
+    const atsResult = analyzeResume(atsInput, job.description, experienceYears);
+
+    const linkedUserId = session
+      ? session.id
+      : (db.prepare('SELECT id FROM users WHERE email = ?').get(email)?.id || null);
+
+    const result = db.prepare(`
+      INSERT INTO applications (
+        job_id, user_id, full_name, email, phone, experience_years,
+        current_company, current_location, notice_period, expected_ctc, work_mode,
+        linkedin_url, cover_note, resume_original_name, resume_stored_name, resume_text,
+        ats_score, ats_breakdown_json, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Applied')
+    `).run(
+      job.id, linkedUserId, fullName, email, phone, experienceYears,
+      currentCompany, currentLocation, noticePeriod, expectedCtc, workMode,
+      linkedinUrl, coverNote, uploaded.originalName, uploaded.storedName, extractedResumeText,
+      atsResult.totalScore,
+      JSON.stringify({
+        keywords: atsResult.breakdown.keywords.score,
+        sections: atsResult.breakdown.sections.score,
+        experience: atsResult.breakdown.experience.score,
+        readability: atsResult.breakdown.readability.score,
+      })
+    );
+
+    return sendJSON(res, 201, {
+      id: result.lastInsertRowid,
+      jobTitle: job.title,
+      jobCode: job.job_code,
+      atsScore: atsResult.totalScore,
+      parseMethod,
+      ats: atsResult,
+    });
+  }
+
+  // ---------- PREVIEW RESUME & APPLICATION DETAILS (PROTECTED) ----------
+  const previewMatch = pathname.match(/^\/api\/applications\/(\d+)\/preview$/);
+  if (method === 'GET' && previewMatch) {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const appId = Number(previewMatch[1]);
+    const app = db.prepare(`
+      SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
+             CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
+             j.department, j.location as job_location,
+             j.experience_label, j.description as job_description, j.responsibilities as job_responsibilities
+      FROM applications a
+      JOIN jobs j ON j.id = a.job_id
+      WHERE a.id = ?
+    `).get(appId);
+    if (!app) return sendJSON(res, 404, { error: 'Application not found.' });
+    if (session.role !== 'recruiter' && session.role !== 'admin' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
+      return sendJSON(res, 403, { error: 'Access denied.' });
+    }
+
+    const ext = app.resume_original_name ? path.extname(app.resume_original_name).toLowerCase() : '';
+    const filePath = app.resume_stored_name ? path.resolve(UPLOAD_DIR, app.resume_stored_name) : '';
+    const hasFile = Boolean(filePath && filePath.startsWith(UPLOAD_DIR) && fs.existsSync(filePath));
+    let textContent = app.resume_text || '';
+    if (!textContent && hasFile) {
+      const parsed = extractTextFromFile(filePath, app.resume_original_name);
+      textContent = parsed.text || '';
+    }
+
+    return sendJSON(res, 200, {
+      id: app.id,
+      fullName: app.full_name,
+      email: app.email,
+      phone: app.phone,
+      experienceYears: app.experience_years,
+      currentCompany: app.current_company,
+      currentLocation: app.current_location,
+      noticePeriod: app.notice_period,
+      expectedCtc: app.expected_ctc,
+      workMode: app.work_mode,
+      linkedinUrl: app.linkedin_url,
+      coverNote: app.cover_note,
+      status: app.status,
+      atsScore: app.ats_score,
+      jobTitle: app.job_title,
+      jobCode: app.job_code,
+      jobLocation: app.job_location,
+      jobExperience: app.experience_label,
+      jobDescription: app.custom_jd || app.job_description,
+      jobResponsibilities: app.job_responsibilities,
+      originalName: app.resume_original_name || 'No file uploaded',
+      ext,
+      hasFile,
+      canInlinePdf: hasFile && ext === '.pdf',
+      canInlineImage: hasFile && ['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext),
+      textContent,
+      inlineUrl: hasFile ? `/api/applications/${app.id}/resume?inline=1` : null,
+      downloadUrl: hasFile ? `/api/applications/${app.id}/resume` : null,
+    });
+  }
+
+  // ---------- DOWNLOAD OR INLINE PREVIEW RESUME (PROTECTED) ----------
+  const resumeMatch = pathname.match(/^\/api\/applications\/(\d+)\/resume$/);
+  if (method === 'GET' && resumeMatch) {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const appId = Number(resumeMatch[1]);
+    const app = db.prepare('SELECT * FROM applications WHERE id = ?').get(appId);
+    if (!app || !app.resume_stored_name) return sendJSON(res, 404, { error: 'Resume file not found.' });
+    if (session.role !== 'recruiter' && session.role !== 'admin' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
+      return sendJSON(res, 403, { error: 'Access denied.' });
+    }
+    const filePath = path.resolve(UPLOAD_DIR, app.resume_stored_name);
+    if (!filePath.startsWith(UPLOAD_DIR) || !fs.existsSync(filePath)) {
+      return sendJSON(res, 404, { error: 'Stored file missing on server.' });
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const isInline = searchParams.get('inline') === '1';
+    const disposition = isInline ? 'inline' : 'attachment';
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Content-Disposition': `${disposition}; filename="${app.resume_original_name.replace(/"/g, '')}"`,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return fs.createReadStream(filePath).pipe(res);
+  }
+
+  // ---------- CANDIDATE PORTAL ENDPOINTS ----------
+  if (method === 'GET' && pathname === '/api/candidate/applications') {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const rows = db.prepare(`
+      SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
+             CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
+             j.department, j.location as job_location,
+             j.experience_label, j.description as job_description, j.responsibilities as job_responsibilities
+      FROM applications a
+      JOIN jobs j ON j.id = a.job_id
+      WHERE a.user_id = ? OR lower(a.email) = ?
+      ORDER BY a.id DESC
+    `).all(session.id, session.email.toLowerCase());
+    return sendJSON(res, 200, { applications: rows });
+  }
+
+  if (method === 'GET' && pathname === '/api/candidate/interviews') {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const rows = db.prepare(`
+      SELECT i.*, j.title as job_title, j.job_code, a.status as application_status
+      FROM interviews i
+      JOIN applications a ON a.id = i.application_id
+      JOIN jobs j ON j.id = a.job_id
+      WHERE a.user_id = ? OR lower(a.email) = ?
+      ORDER BY i.id DESC
+    `).all(session.id, session.email.toLowerCase());
+    return sendJSON(res, 200, { interviews: rows });
+  }
+
+  if (method === 'PUT' && pathname === '/api/candidate/profile') {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const body = await readJSONBody(req);
+    db.prepare(`
+      UPDATE users
+      SET full_name = ?, phone = ?, location = ?, title = ?, experience_years = ?, skills = ?, linkedin_url = ?
+      WHERE id = ?
+    `).run(
+      String(body.full_name || session.full_name).trim(),
+      String(body.phone || '').trim(),
+      String(body.location || '').trim(),
+      String(body.title || '').trim(),
+      Number(body.experience_years) || 0,
+      String(body.skills || '').trim(),
+      String(body.linkedin_url || '').trim(),
+      session.id
+    );
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(session.id);
+    return sendJSON(res, 200, { user: sanitizeUser(updated) });
+  }
+
+  // ---------- ADMIN GUARD (ONLY ADMIN CAN POST/EDIT/DELETE JOBS & MANAGE USERS) ----------
+  if (pathname.startsWith('/api/admin/')) {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    if (session.role !== 'admin') return sendJSON(res, 403, { error: 'Admin access required.' });
+
+    if (method === 'GET' && pathname === '/api/admin/overview') {
+      const openRoles = db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Open'").get().c;
+      const closedRoles = db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Closed'").get().c;
+      const totalUsers = db.prepare('SELECT COUNT(*) as c FROM users').get().c;
+      const recruiters = db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'recruiter' AND approval_status = 'Approved'").get().c;
+      const pendingRecruiters = db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'recruiter' AND approval_status = 'Pending'").get().c;
+      const candidates = db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'candidate'").get().c;
+      const totalApps = db.prepare('SELECT COUNT(*) as c FROM applications').get().c;
+      const recruiterAddedApps = db.prepare('SELECT COUNT(*) as c FROM applications WHERE added_by_recruiter = 1').get().c;
+      const unreadNotifications = db.prepare("SELECT COUNT(*) as c FROM notifications WHERE recipient_role = 'admin' AND is_read = 0").get().c;
+      return sendJSON(res, 200, { openRoles, closedRoles, totalUsers, recruiters, pendingRecruiters, candidates, totalApps, recruiterAddedApps, unreadNotifications });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/notifications') {
+      const notifications = db.prepare("SELECT * FROM notifications WHERE recipient_role = 'admin' ORDER BY id DESC LIMIT 30").all();
+      const unreadCount = notifications.filter((n) => !n.is_read).length;
+      return sendJSON(res, 200, { notifications, unreadCount });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/notifications/read-all') {
+      db.prepare("UPDATE notifications SET is_read = 1 WHERE recipient_role = 'admin'").run();
+      return sendJSON(res, 200, { ok: true });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/pending-recruiters') {
+      const requests = db.prepare(`
+        SELECT id, full_name, email, phone, title, approval_status, created_at
+        FROM users
+        WHERE role = 'recruiter' AND approval_status IN ('Pending', 'Rejected')
+        ORDER BY CASE WHEN approval_status = 'Pending' THEN 0 ELSE 1 END, id DESC
+      `).all();
+      return sendJSON(res, 200, { requests });
+    }
+
+    const approvalMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/approval$/);
+    if (method === 'PATCH' && approvalMatch) {
+      const body = await readJSONBody(req);
+      const nextStatus = body.status === 'Approved' ? 'Approved' : (body.status === 'Rejected' ? 'Rejected' : null);
+      if (!nextStatus) return sendJSON(res, 400, { error: 'Status must be Approved or Rejected.' });
+      const targetId = Number(approvalMatch[1]);
+      const target = db.prepare('SELECT id, full_name, email FROM users WHERE id = ?').get(targetId);
+      if (!target) return sendJSON(res, 404, { error: 'User not found.' });
+      db.prepare('UPDATE users SET approval_status = ? WHERE id = ?').run(nextStatus, targetId);
+      db.prepare('UPDATE notifications SET is_read = 1 WHERE related_user_id = ?').run(targetId);
+      console.log(`[ADMIN ACTION] Recruiter ${target.email} marked ${nextStatus} by ${session.email}`);
+      return sendJSON(res, 200, { ok: true, status: nextStatus });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/jobs') {
+      const jobs = db.prepare('SELECT * FROM jobs ORDER BY id DESC').all();
+      return sendJSON(res, 200, { jobs });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/jobs') {
+      const body = await readJSONBody(req);
+      const title = String(body.title || '').trim();
+      const department = String(body.department || '').trim();
+      const location = String(body.location || '').trim();
+      const exp = String(body.experienceLabel || '2+ Years').trim();
+      const desc = String(body.description || '').trim();
+      const resp = String(body.responsibilities || '').trim() || 'Collaborate across product and engineering.|Ship high-quality deliverables.|Maintain clear documentation.';
+      if (!title || !department || !location || !desc) {
+        return sendJSON(res, 400, { error: 'Title, department, location, and description are required.' });
+      }
+      const codePrefix = department.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'JOB';
+      const nextNum = db.prepare('SELECT COALESCE(MAX(id), 0) + 1 as n FROM jobs').get().n;
+      const jobCode = `${codePrefix}-2026-${String(nextNum).padStart(2, '0')}`;
+      const r = db.prepare(`
+        INSERT INTO jobs (job_code, title, department, location, employment_type, experience_label, compensation, status, description, responsibilities)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?)
+      `).run(jobCode, title, department, location, body.employmentType || 'Full-Time', exp, body.compensation || 'Undisclosed', desc, resp);
+      const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(r.lastInsertRowid);
+      return sendJSON(res, 201, { job });
+    }
+
+    const adminJobMatch = pathname.match(/^\/api\/admin\/jobs\/(\d+)$/);
+    if (method === 'PATCH' && adminJobMatch) {
+      const body = await readJSONBody(req);
+      const jobStatus = body.status === 'Closed' ? 'Closed' : 'Open';
+      db.prepare('UPDATE jobs SET status = ? WHERE id = ?').run(jobStatus, Number(adminJobMatch[1]));
+      return sendJSON(res, 200, { ok: true, status: jobStatus });
+    }
+
+    if (method === 'DELETE' && adminJobMatch) {
+      db.prepare('DELETE FROM jobs WHERE id = ?').run(Number(adminJobMatch[1]));
+      return sendJSON(res, 200, { ok: true });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/users') {
+      const users = db.prepare('SELECT id, full_name, email, role, approval_status, title, location, two_fa_enabled, created_at FROM users ORDER BY id DESC').all();
+      return sendJSON(res, 200, { users });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/users') {
+      const body = await readJSONBody(req);
+      const fullName = String(body.fullName || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const role = ['admin', 'recruiter', 'candidate'].includes(body.role) ? body.role : 'recruiter';
+      const title = String(body.title || '').trim();
+      if (!fullName || !email || !email.includes('@') || password.length < 8) {
+        return sendJSON(res, 400, { error: 'Full name, valid email, and password (min 8 chars) are required.' });
+      }
+      if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) {
+        return sendJSON(res, 409, { error: 'An account with this email already exists.' });
+      }
+      const r = db.prepare(`
+        INSERT INTO users (full_name, email, password_hash, role, title)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(fullName, email, hashPassword(password), role, title || (role === 'admin' ? 'Administrator' : 'Recruiter'));
+      const user = db.prepare('SELECT id, full_name, email, role, title, two_fa_enabled, created_at FROM users WHERE id = ?').get(r.lastInsertRowid);
+      return sendJSON(res, 201, { user });
+    }
+
+    const adminUserMatch = pathname.match(/^\/api\/admin\/users\/(\d+)$/);
+    if (method === 'DELETE' && adminUserMatch) {
+      const targetId = Number(adminUserMatch[1]);
+      if (targetId === session.id) return sendJSON(res, 400, { error: 'You cannot delete your own active admin account.' });
+      db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
+      return sendJSON(res, 200, { ok: true });
+    }
+  }
+
+  // ---------- RECRUITER GUARD ----------
+  if (pathname.startsWith('/api/recruiter/')) {
+    const session = getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    if (session.role !== 'recruiter' && session.role !== 'admin') return sendJSON(res, 403, { error: 'Recruiter access required.' });
+
+    if (method === 'GET' && pathname === '/api/recruiter/overview') {
+      const openRoles = db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Open'").get().c;
+      const totalApps = db.prepare('SELECT COUNT(*) as c FROM applications').get().c;
+      const shortlisted = db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'Shortlisted'").get().c;
+      const interviews = db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'Interview'").get().c;
+      const recent = db.prepare(`
+        SELECT a.id, a.full_name, a.email, a.ats_score, a.status, a.applied_at, a.experience_years,
+               COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
+               CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code
+        FROM applications a
+        JOIN jobs j ON j.id = a.job_id
+        ORDER BY a.id DESC LIMIT 8
+      `).all();
+      return sendJSON(res, 200, { openRoles, totalApps, shortlisted, interviews, recent });
+    }
+
+    if (method === 'GET' && pathname === '/api/recruiter/applications') {
+      const statusFilter = searchParams.get('status') || '';
+      const jobId = searchParams.get('jobId') || '';
+      // Display ONLY candidates added by a recruiter
+      let rows = db.prepare(`
+        SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
+               CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
+               j.department, j.location as job_location,
+               j.description as job_description, j.responsibilities as job_responsibilities,
+               j.experience_label
+        FROM applications a
+        JOIN jobs j ON j.id = a.job_id
+        WHERE a.added_by_recruiter = 1
+        ORDER BY a.id DESC
+      `).all();
+      if (statusFilter && statusFilter !== 'All') rows = rows.filter((r) => r.status === statusFilter);
+      if (jobId && jobId !== 'All') rows = rows.filter((r) => String(r.job_id) === jobId);
+      return sendJSON(res, 200, { applications: rows });
+    }
+
+    if (method === 'POST' && pathname === '/api/recruiter/applications') {
+      const body = await readJSONBody(req);
+      const roleInput = String(body.roleTitle || body.customRole || '').trim();
+      let job = null;
+      if (body.jobId) {
+        job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(Number(body.jobId));
+      }
+      if (!job && roleInput) {
+        job = db.prepare('SELECT * FROM jobs WHERE lower(title) = ?').get(roleInput.toLowerCase());
+      }
+      const isCustomRole = Boolean(roleInput && (!job || job.title.toLowerCase() !== roleInput.toLowerCase()));
+      if (!job) {
+        // Fallback FK link to any existing job posting so schema constraints remain intact
+        job = db.prepare('SELECT * FROM jobs ORDER BY id ASC LIMIT 1').get();
+      }
+      if (!job) return sendJSON(res, 400, { error: 'At least one job posting must exist in the database.' });
+
+      const companyName = String(body.companyName || '').trim();
+      const fullName = String(body.fullName || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const phone = String(body.phone || '').trim();
+      const location = String(body.location || job.location || '').trim();
+      const experienceYears = Number(body.experienceYears) || 0;
+      const noticePeriod = String(body.noticePeriod || '30 Days').trim();
+      const expectedCtc = String(body.expectedCtc || '').trim();
+      const workMode = String(body.workMode || 'Hybrid').trim();
+      const linkedinUrl = String(body.linkedinUrl || '').trim();
+      const customJd = String(body.customJd || '').trim();
+      const customRole = isCustomRole ? roleInput : '';
+      const allowedStatuses = new Set(['Applied', 'Shortlisted', 'Interview', 'Offered', 'Rejected']);
+      const status = allowedStatuses.has(body.status) ? body.status : 'Applied';
+      const resumeTextInput = String(body.resumeText || '').trim();
+
+      if (!companyName || !fullName || !email || !email.includes('@') || (!roleInput && !body.jobId)) {
+        return sendJSON(res, 400, { error: 'Company name, candidate name, role, and valid email are required.' });
+      }
+
+      let uploaded = { originalName: '', storedName: '' };
+      let extractedResumeText = resumeTextInput;
+      let parseMethod = resumeTextInput ? 'manual' : 'none';
+      if (body.resumeBase64 && body.resumeFileName) {
+        uploaded = saveUploadedResume(body.resumeFileName, body.resumeBase64);
+        const savedPath = path.join(UPLOAD_DIR, uploaded.storedName);
+        const parsed = extractTextFromFile(savedPath, uploaded.originalName);
+        if (parsed.text) {
+          extractedResumeText = parsed.text;
+          parseMethod = parsed.method;
+        } else {
+          parseMethod = parsed.method;
+        }
+      }
+
+      const jdForAts = customJd || (isCustomRole ? roleInput : job.description);
+      const atsInput = extractedResumeText || `${fullName} ${companyName} ${roleInput} ${location} ${experienceYears} years experience`;
+      const atsResult = analyzeResume(atsInput, jdForAts, experienceYears);
+
+      const linkedUserId = db.prepare('SELECT id FROM users WHERE email = ?').get(email)?.id || null;
+
+      const result = db.prepare(`
+        INSERT INTO applications (
+          job_id, user_id, full_name, email, phone, experience_years,
+          current_company, current_location, notice_period, expected_ctc, work_mode,
+          linkedin_url, cover_note, resume_original_name, resume_stored_name, resume_text,
+          ats_score, ats_breakdown_json, status, added_by_recruiter, added_by_user_id, custom_role, custom_jd
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+      `).run(
+        job.id, linkedUserId, fullName, email, phone || '—', experienceYears,
+        companyName, location, noticePeriod, expectedCtc, workMode,
+        linkedinUrl, '', uploaded.originalName, uploaded.storedName, extractedResumeText,
+        atsResult.totalScore,
+        JSON.stringify({
+          keywords: atsResult.breakdown.keywords.score,
+          sections: atsResult.breakdown.sections.score,
+          experience: atsResult.breakdown.experience.score,
+          readability: atsResult.breakdown.readability.score,
+        }),
+        status,
+        session.id,
+        customRole,
+        customJd
+      );
+
+      return sendJSON(res, 201, {
+        id: result.lastInsertRowid,
+        roleTitle: customRole || job.title,
+        atsScore: atsResult.totalScore,
+        parseMethod,
+      });
+    }
+
+    const delAppMatch = pathname.match(/^\/api\/recruiter\/applications\/(\d+)$/);
+    if (method === 'DELETE' && delAppMatch) {
+      db.prepare('DELETE FROM applications WHERE id = ?').run(Number(delAppMatch[1]));
+      return sendJSON(res, 200, { ok: true });
+    }
+
+    const statusMatch = pathname.match(/^\/api\/recruiter\/applications\/(\d+)\/status$/);
+    if (method === 'PATCH' && statusMatch) {
+      const body = await readJSONBody(req);
+      const allowed = new Set(['Applied', 'Shortlisted', 'Interview', 'Offered', 'Rejected']);
+      if (!allowed.has(body.status)) return sendJSON(res, 400, { error: 'Invalid status value.' });
+      db.prepare("UPDATE applications SET status = ?, updated_at = datetime('now') WHERE id = ?").run(
+        body.status,
+        Number(statusMatch[1])
+      );
+      return sendJSON(res, 200, { ok: true, status: body.status });
+    }
+
+    if (method === 'POST' && pathname === '/api/recruiter/interviews') {
+      const body = await readJSONBody(req);
+      const appId = Number(body.applicationId);
+      const scheduled = String(body.scheduledForIst || '').trim();
+      const roundName = String(body.roundName || 'Technical Round').trim();
+      const mode = String(body.meetingMode || 'Google Meet').trim();
+      const link = String(body.meetingLink || '').trim();
+      const interviewer = String(body.interviewer || session.full_name).trim();
+      const notes = String(body.notes || '').trim();
+      if (!appId || !scheduled) {
+        return sendJSON(res, 400, { error: 'Application and IST date/time are required.' });
+      }
+      db.prepare(`
+        INSERT INTO interviews (application_id, scheduled_for_ist, round_name, meeting_mode, meeting_link, interviewer, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(appId, scheduled, roundName, mode, link, interviewer, notes);
+      db.prepare("UPDATE applications SET status = 'Interview', updated_at = datetime('now') WHERE id = ?").run(appId);
+      return sendJSON(res, 201, { ok: true });
+    }
+
+    // Job management is strictly Admin-only
+    if (pathname === '/api/recruiter/jobs' || pathname.startsWith('/api/recruiter/jobs/')) {
+      return sendJSON(res, 403, { error: 'Only Admin can add, update, or delete job postings.' });
+    }
+
+    if (method === 'GET' && pathname === '/api/recruiter/attendance') {
+      const logs = db.prepare('SELECT * FROM attendance_logs ORDER BY id DESC').all();
+      return sendJSON(res, 200, { logs, istNow: getCurrentISTString(), today: getTodayISTDate() });
+    }
+
+    if (method === 'POST' && pathname === '/api/recruiter/attendance') {
+      const body = await readJSONBody(req);
+      const emp = String(body.employeeName || session.full_name).trim();
+      const dept = String(body.department || 'Talent Acquisition').trim();
+      const status = String(body.status || 'Present').trim();
+      const notes = String(body.notes || '').trim();
+      const r = db.prepare(`
+        INSERT INTO attendance_logs (employee_name, department, work_date, check_in_ist, status, notes)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(emp, dept, getTodayISTDate(), getCurrentISTString(), status, notes);
+      const log = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(r.lastInsertRowid);
+      return sendJSON(res, 201, { log });
+    }
+
+    const checkoutMatch = pathname.match(/^\/api\/recruiter\/attendance\/(\d+)\/checkout$/);
+    if (method === 'PATCH' && checkoutMatch) {
+      db.prepare("UPDATE attendance_logs SET check_out_ist = ?, status = 'Completed' WHERE id = ?").run(
+        getCurrentISTString(),
+        Number(checkoutMatch[1])
+      );
+      return sendJSON(res, 200, { ok: true });
+    }
+
+    if (method === 'GET' && pathname === '/api/recruiter/export/applications.csv') {
+      const rows = db.prepare(`
+        SELECT a.id, a.current_company, a.full_name,
+               COALESCE(NULLIF(a.custom_role, ''), j.title) as title,
+               a.ats_score, a.current_location,
+               COALESCE(NULLIF(a.custom_jd, ''), j.description) as jd, a.status,
+               a.email, a.phone, a.experience_years, a.notice_period, a.expected_ctc, a.applied_at
+        FROM applications a
+        JOIN jobs j ON j.id = a.job_id
+        WHERE a.added_by_recruiter = 1
+        ORDER BY a.id DESC
+      `).all();
+      return sendCSV(res, 'ascenso_recruiter_candidates.csv', [
+        ['ID', 'Company Name', 'Candidate Name', 'Role', 'ATS Score', 'Location', 'JD', 'Status', 'Email', 'Phone', 'Exp (Yrs)', 'Notice Period', 'Expected CTC', 'Added At'],
+        ...rows.map((r) => [
+          r.id, r.current_company, r.full_name, r.title, r.ats_score, r.current_location,
+          r.jd, r.status, r.email, r.phone, r.experience_years, r.notice_period, r.expected_ctc, r.applied_at,
+        ]),
+      ]);
+    }
+
+    if (method === 'GET' && pathname === '/api/recruiter/export/attendance.csv') {
+      const rows = db.prepare('SELECT * FROM attendance_logs ORDER BY id DESC').all();
+      return sendCSV(res, 'ascenso_attendance_ist.csv', [
+        ['ID', 'Employee', 'Department', 'Date', 'Check In (IST)', 'Check Out (IST)', 'Status', 'Notes'],
+        ...rows.map((r) => [r.id, r.employee_name, r.department, r.work_date, r.check_in_ist, r.check_out_ist, r.status, r.notes]),
+      ]);
+    }
+  }
+
+  return sendJSON(res, 404, { error: 'API route not found.' });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if (url.pathname.startsWith('/api/')) {
+      return await handleAPI(req, res, url);
+    }
+    return serveStaticFile(req, res, url.pathname);
+  } catch (err) {
+    console.error('Server error:', err);
+    if (!res.headersSent) {
+      return sendJSON(res, 500, { error: err.message || 'Internal server error.' });
+    }
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`\n========================================`);
+  console.log(`  ASCENSO AI — HRMS & Talent Portal`);
+  console.log(`  URL: http://localhost:${PORT}`);
+  console.log(`  DB:  ${DB_PATH}`);
+  console.log(`  Seeded Candidate: ananya.sharma@ascensoai.com / Candidate@2026`);
+  console.log(`  Seeded Recruiter: vikram.nair@ascensoai.com / Recruiter@2026`);
+  console.log(`  Seeded Admin:     admin@ascensoai.com / Admin@2026`);
+  console.log(`========================================\n`);
+});

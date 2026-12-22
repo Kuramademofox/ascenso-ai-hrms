@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Candidate Dashboard — ASCENSO AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body { background: transparent; }
+    .portal-nav {
+      background: rgba(255,255,255,0.9); backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border); box-shadow: 0 4px 18px rgba(124,58,237,0.06);
+      position: sticky; top: 0; z-index: 40;
+    }
+    .portal-nav-inner {
+      display: flex; align-items: center; justify-content: space-between;
+      min-height: 68px; padding: 10px 0; gap: 14px; flex-wrap: wrap;
+    }
+    .portal-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .portal-tab {
+      background: transparent; border: none; border-radius: var(--radius-sm);
+      padding: 8px 13px; font-size: 0.83rem; font-weight: 700; color: var(--text-secondary);
+      cursor: pointer; white-space: nowrap; transition: all 0.16s ease;
+    }
+    .portal-tab:hover { background: #f3e8ff; color: var(--indigo-700); }
+    .portal-tab.active {
+      background: var(--grad-primary); color: var(--white);
+      box-shadow: 0 4px 12px rgba(124,58,237,0.28);
+    }
+    .portal-user { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+    .user-meta { text-align: right; line-height: 1.2; }
+    .user-meta strong { display: block; font-size: 0.84rem; color: var(--navy-900); }
+    .user-meta span { font-size: 0.72rem; color: var(--text-muted); }
+
+    .dash-main { padding: 30px 0 56px; }
+    .dash-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+    .dash-head h1 { font-size: 1.65rem; color: var(--navy-900); }
+    .dash-head p { font-size: 0.86rem; color: var(--text-secondary); }
+    .tab-view { display: none; }
+    .tab-view.active { display: block; }
+
+    .security-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+    @media (max-width: 900px) {
+      .security-grid { grid-template-columns: 1fr; }
+      .user-meta { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="portal-nav">
+    <div class="container portal-nav-inner">
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-width:0;">
+        <a href="/" class="brand">
+          <span class="brand-mark" id="portalLogo"></span>
+          <span class="brand-name">Candidate Portal</span>
+        </a>
+        <nav class="portal-tabs" id="portalTabs">
+          <button type="button" class="portal-tab active" data-view="applications">My Applications</button>
+          <button type="button" class="portal-tab" data-view="interviews">My Interviews</button>
+          <button type="button" class="portal-tab" data-view="profile">Profile</button>
+          <button type="button" class="portal-tab" data-view="ats">Resume &amp; ATS</button>
+          <button type="button" class="portal-tab" data-view="security">Security (2FA)</button>
+        </nav>
+      </div>
+      <div class="portal-user">
+        <div class="user-meta">
+          <strong id="navUserName">Loading...</strong>
+          <span id="navUserEmail"></span>
+        </div>
+        <button type="button" class="btn btn-outline-dark btn-sm" id="logoutBtn">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container dash-main">
+    <!-- MY APPLICATIONS -->
+    <section class="tab-view active" id="view-applications">
+      <div class="dash-head">
+        <div>
+          <h1>My Applications</h1>
+          <p>Track your application status, review ATS match scores, and download your submitted resumes.</p>
+        </div>
+        <a href="/careers.html" class="btn btn-orange">+ Apply to New Role</a>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Applied</div><div class="kpi-val" id="kpiApplied">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Shortlisted</div><div class="kpi-val blue" id="kpiShortlisted">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Interviews</div><div class="kpi-val orange" id="kpiInterviews">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Rejected</div><div class="kpi-val" id="kpiRejected">0</div></div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Job Title</th>
+              <th>Job ID</th>
+              <th>Date Applied</th>
+              <th>Status</th>
+              <th>ATS Match</th>
+              <th>Notice / Mode</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="appsTableBody">
+            <tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Loading applications...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- MY INTERVIEWS -->
+    <section class="tab-view" id="view-interviews">
+      <div class="dash-head">
+        <div>
+          <h1>My Interviews</h1>
+          <p>Upcoming and past interview rounds scheduled by the ASCENSO AI recruiting team (IST).</p>
+        </div>
+      </div>
+      <div id="interviewsList" style="display:grid;gap:14px;"></div>
+    </section>
+
+    <!-- PROFILE -->
+    <section class="tab-view" id="view-profile">
+      <div class="dash-head">
+        <div>
+          <h1>Candidate Profile</h1>
+          <p>Keep your profile updated to auto-fill new job applications.</p>
+        </div>
+      </div>
+      <form class="card" id="profileForm" style="max-width:740px;">
+        <div id="profileAlert" class="alert"></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="profName">Full Name</label>
+            <input id="profName" class="form-input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="profPhone">Phone Number</label>
+            <input id="profPhone" class="form-input" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="profTitle">Current Title</label>
+            <input id="profTitle" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="profLocation">Location</label>
+            <input id="profLocation" class="form-input" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="profExp">Total Experience (Years)</label>
+            <input id="profExp" type="number" step="0.5" min="0" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="profLinkedin">LinkedIn / Portfolio URL</label>
+            <input id="profLinkedin" type="url" class="form-input" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="profSkills">Key Skills</label>
+          <textarea id="profSkills" class="form-textarea" style="min-height:84px;"></textarea>
+        </div>
+        <button type="submit" class="btn btn-orange">Save Profile to Database</button>
+      </form>
+    </section>
+
+    <!-- RESUME & ATS -->
+    <section class="tab-view" id="view-ats">
+      <div class="dash-head">
+        <div>
+          <h1>Resume &amp; ATS Checker</h1>
+          <p>Run a server-side ATS match check against any open role before applying.</p>
+        </div>
+      </div>
+      <div class="security-grid">
+        <form class="card" id="dashAtsForm">
+          <div class="form-group">
+            <label class="form-label" for="dashRoleSelect">Select Open Role</label>
+            <select id="dashRoleSelect" class="form-select"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="dashAtsFile">Upload Resume (PDF, DOCX, TXT, or Scanned Image)</label>
+            <div class="file-input-wrap">
+              <input type="file" id="dashAtsFile" accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" />
+              <label for="dashAtsFile" class="file-btn">Choose File</label>
+              <span class="file-name" id="dashAtsFileName">No file chosen</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="dashResumeText">Or Paste Resume Text</label>
+            <textarea id="dashResumeText" class="form-textarea" style="min-height:150px;" placeholder="Paste your resume text here..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-orange btn-block">Compute ATS Score</button>
+        </form>
+        <div class="card" id="dashAtsResult">
+          <h3 style="color:var(--navy-900);margin-bottom:8px;">ATS Report</h3>
+          <p style="font-size:0.85rem;color:var(--text-muted);">Choose a role and click "Compute ATS Score" to inspect your keyword alignment and suggestions.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECURITY (2FA & PASSWORD) -->
+    <section class="tab-view" id="view-security">
+      <div class="dash-head">
+        <div>
+          <h1>Security &amp; Two-Step Authentication</h1>
+          <p>Protect your account with RFC 6238 TOTP (Google Authenticator / Authy), backup codes, and session control.</p>
+        </div>
+      </div>
+
+      <div class="security-grid">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h3 style="color:var(--navy-900);">Two-Step Authentication (2FA)</h3>
+            <span id="twoFaStatusBadge" class="badge badge-slate">Off</span>
+          </div>
+          <div id="twoFaAlert" class="alert"></div>
+          <div id="twoFaControls"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="color:var(--navy-900);margin-bottom:14px;">Change Password</h3>
+          <div id="passAlert" class="alert"></div>
+          <form id="changePassForm">
+            <div class="form-group">
+              <label class="form-label">Current Password</label>
+              <input id="curPass" type="password" class="form-input" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">New Password (min 8 chars)</label>
+              <input id="newPass" type="password" class="form-input" required minlength="8" />
+            </div>
+            <button type="submit" class="btn btn-blue">Update Password</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:20px;">
+        <h3 style="color:var(--navy-900);margin-bottom:12px;">Active Signed-In Sessions</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Device / Browser</th><th>Created</th><th>Expires</th><th>Action</th></tr></thead>
+            <tbody id="sessionsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PREVIEW MODAL (JD & RESUME) -->
+  <div class="modal-backdrop" id="previewModal">
+    <div class="modal-card" style="width:min(100%, 780px);">
+      <button type="button" class="modal-close" id="previewModalClose">&times;</button>
+      <h3 id="previewModalTitle">Preview</h3>
+      <div id="previewModalBody" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    document.getElementById('portalLogo').innerHTML = Ascenso.LOGO_SVG;
+    let authState = null;
+    let jobsCache = [];
+    let appsCache = [];
+    let dashUploadedFile = null;
+
+    const pModal = document.getElementById('previewModal');
+    document.getElementById('previewModalClose').addEventListener('click', () => pModal.classList.remove('open'));
+    pModal.addEventListener('click', (e) => { if (e.target === pModal) pModal.classList.remove('open'); });
+    function openPreviewModal(title, html) {
+      document.getElementById('previewModalTitle').textContent = title;
+      document.getElementById('previewModalBody').innerHTML = html;
+      pModal.classList.add('open');
+    }
+
+    document.querySelectorAll('.portal-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.portal-tab').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-view').forEach((v) => v.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('view-' + btn.dataset.view).classList.add('active');
+      });
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await Ascenso.api('/api/auth/logout', { method: 'POST' });
+      location.href = '/';
+    });
+
+    async function loadDashboard() {
+      authState = await Ascenso.requireAuth('candidate');
+      if (!authState) return;
+      const u = authState.user;
+      document.getElementById('navUserName').textContent = u.full_name;
+      document.getElementById('navUserEmail').textContent = u.email;
+
+      // Populate profile
+      document.getElementById('profName').value = u.full_name || '';
+      document.getElementById('profPhone').value = u.phone || '';
+      document.getElementById('profTitle').value = u.title || '';
+      document.getElementById('profLocation').value = u.location || '';
+      document.getElementById('profExp').value = u.experience_years || 0;
+      document.getElementById('profLinkedin').value = u.linkedin_url || '';
+      document.getElementById('profSkills').value = u.skills || '';
+
+      renderSecurityPanel();
+
+      const [{ applications }, { interviews }, { jobs }] = await Promise.all([
+        Ascenso.api('/api/candidate/applications'),
+        Ascenso.api('/api/candidate/interviews'),
+        Ascenso.api('/api/jobs'),
+      ]);
+
+      jobsCache = jobs;
+      appsCache = applications;
+      document.getElementById('dashRoleSelect').innerHTML = jobs
+        .map((j) => `<option value="${j.id}">${Ascenso.escapeHtml(j.title)} (${Ascenso.escapeHtml(j.job_code)})</option>`)
+        .join('');
+
+      document.getElementById('kpiApplied').textContent = applications.length;
+      document.getElementById('kpiShortlisted').textContent = applications.filter((a) => a.status === 'Shortlisted').length;
+      document.getElementById('kpiInterviews').textContent = applications.filter((a) => a.status === 'Interview').length;
+      document.getElementById('kpiRejected').textContent = applications.filter((a) => a.status === 'Rejected').length;
+
+      const tbody = document.getElementById('appsTableBody');
+      if (!applications.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:28px;">No applications yet. <a href="/careers.html" style="color:var(--blue-700);font-weight:700;">Browse open roles &rarr;</a></td></tr>';
+      } else {
+        tbody.innerHTML = applications.map((a) => `
+          <tr>
+            <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_location)}</div></td>
+            <td><code>${Ascenso.escapeHtml(a.job_code)}</code></td>
+            <td>${Ascenso.formatDate(a.applied_at)}</td>
+            <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
+            <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'}">${a.ats_score}/100</strong></td>
+            <td style="font-size:0.78rem;color:var(--text-secondary);">${Ascenso.escapeHtml(a.notice_period || '—')} &bull; ${Ascenso.escapeHtml(a.work_mode || '—')}</td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline-dark btn-sm" onclick="viewJdModal(${a.id})">View JD</button>
+                <button type="button" class="btn btn-blue btn-sm" onclick="viewResumeModal(${a.id})">View Resume</button>
+              </div>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      const intEl = document.getElementById('interviewsList');
+      if (!interviews.length) {
+        intEl.innerHTML = '<div class="card" style="color:var(--text-muted);">No interviews scheduled yet.</div>';
+      } else {
+        intEl.innerHTML = interviews.map((i) => `
+          <div class="card" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;">
+            <div>
+              <span class="badge badge-orange" style="margin-bottom:8px;">${Ascenso.escapeHtml(i.round_name)}</span>
+              <h3 style="color:var(--navy-900);margin-bottom:4px;">${Ascenso.escapeHtml(i.job_title)} (${Ascenso.escapeHtml(i.job_code)})</h3>
+              <p style="font-size:0.84rem;color:var(--text-secondary);"><strong>When:</strong> ${Ascenso.escapeHtml(i.scheduled_for_ist)} &bull; <strong>Mode:</strong> ${Ascenso.escapeHtml(i.meeting_mode)}</p>
+              <p style="font-size:0.84rem;color:var(--text-secondary);"><strong>Panel:</strong> ${Ascenso.escapeHtml(i.interviewer)}</p>
+              ${i.notes ? `<p style="font-size:0.82rem;color:var(--text-muted);margin-top:6px;">${Ascenso.escapeHtml(i.notes)}</p>` : ''}
+            </div>
+            ${i.meeting_link ? `<a href="${Ascenso.escapeHtml(i.meeting_link)}" target="_blank" rel="noopener" class="btn btn-blue btn-sm">Join Meeting &rarr;</a>` : ''}
+          </div>
+        `).join('');
+      }
+    }
+
+    function renderSecurityPanel() {
+      const enabled = authState.user.two_fa_enabled;
+      const badge = document.getElementById('twoFaStatusBadge');
+      badge.className = `badge ${enabled ? 'badge-green' : 'badge-slate'}`;
+      badge.textContent = enabled ? 'Enabled' : 'Disabled';
+
+      const container = document.getElementById('twoFaControls');
+      if (!enabled) {
+        container.innerHTML = `
+          <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:14px;">
+            Enable 2FA to require a 6-digit code from Google Authenticator, Authy, or an Email OTP on every sign-in.
+          </p>
+          <button type="button" class="btn btn-orange" id="start2FaBtn">Enable Two-Step Authentication</button>
+          <div id="setup2FaArea" style="margin-top:16px;"></div>
+        `;
+        document.getElementById('start2FaBtn').addEventListener('click', async () => {
+          try {
+            const data = await Ascenso.api('/api/auth/2fa/setup', { method: 'POST' });
+            document.getElementById('setup2FaArea').innerHTML = `
+              <div class="alert alert-info show">
+                <strong>Step 1:</strong> Add this secret key to Google Authenticator / Authy:<br/>
+                <code style="font-size:0.95rem;font-weight:700;display:inline-block;margin:6px 0;word-break:break-all;">${Ascenso.escapeHtml(data.secret)}</code>
+                ${data.currentCodeHint ? `<br/><strong>Current TOTP Code (local dev hint):</strong> <code>${data.currentCodeHint}</code>` : ''}
+              </div>
+              <form id="confirm2FaForm">
+                <div class="form-group">
+                  <label class="form-label">Step 2: Enter 6-Digit Code to Activate</label>
+                  <input id="activate2FaCode" class="form-input" required maxlength="6" placeholder="123456" />
+                </div>
+                <button type="submit" class="btn btn-blue">Verify &amp; Activate 2FA</button>
+              </form>
+            `;
+            document.getElementById('confirm2FaForm').addEventListener('submit', async (ev) => {
+              ev.preventDefault();
+              try {
+                const res = await Ascenso.api('/api/auth/2fa/enable', {
+                  method: 'POST',
+                  body: { code: document.getElementById('activate2FaCode').value },
+                });
+                authState.user.two_fa_enabled = true;
+                authState.backupCodesRemaining = res.backupCodes.length;
+                renderSecurityPanel();
+                Ascenso.setAlert(
+                  'twoFaAlert',
+                  `<strong>2FA Enabled!</strong> Save these one-time backup codes in a safe place:
+                   <div class="backup-grid">${res.backupCodes.map((c) => `<div class="backup-code">${c}</div>`).join('')}</div>`,
+                  'success'
+                );
+              } catch (err) {
+                Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(err.message), 'error');
+              }
+            });
+          } catch (err) {
+            Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(err.message), 'error');
+          }
+        });
+      } else {
+        container.innerHTML = `
+          <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:14px;">
+            Your account is protected with 2-Step Authentication.<br/>
+            <strong>Backup codes remaining:</strong> ${authState.backupCodesRemaining}
+          </p>
+          <form id="disable2FaForm">
+            <div class="form-group">
+              <label class="form-label">Confirm Password to Disable 2FA</label>
+              <input id="disable2FaPass" type="password" class="form-input" required placeholder="Current password" />
+            </div>
+            <button type="submit" class="btn btn-danger-outline">Disable 2FA</button>
+          </form>
+        `;
+        document.getElementById('disable2FaForm').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          try {
+            const res = await Ascenso.api('/api/auth/2fa/disable', {
+              method: 'POST',
+              body: { password: document.getElementById('disable2FaPass').value },
+            });
+            authState.user.two_fa_enabled = false;
+            Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(res.message), 'info');
+            renderSecurityPanel();
+          } catch (err) {
+            Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(err.message), 'error');
+          }
+        });
+      }
+
+      document.getElementById('sessionsBody').innerHTML = authState.activeSessions.map((s) => `
+        <tr>
+          <td style="font-size:0.78rem;">${Ascenso.escapeHtml(s.user_agent || 'Browser Session')} ${s.id === authState.currentSessionId ? '<span class="badge badge-green" style="margin-left:6px;">Current</span>' : ''}</td>
+          <td>${Ascenso.formatDate(s.created_at)}</td>
+          <td>${Ascenso.formatDate(s.expires_at)}</td>
+          <td>
+            ${s.id !== authState.currentSessionId
+              ? `<button class="btn btn-danger-outline btn-sm" onclick="revokeSession(${s.id})">Revoke</button>`
+              : '<span style="font-size:0.75rem;color:var(--text-muted);">Active</span>'}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    window.revokeSession = async function (id) {
+      await Ascenso.api(`/api/auth/sessions/${id}`, { method: 'DELETE' });
+      Ascenso.showToast('Session revoked', 'success');
+      loadDashboard();
+    };
+
+    document.getElementById('profileForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await Ascenso.api('/api/candidate/profile', {
+          method: 'PUT',
+          body: {
+            full_name: document.getElementById('profName').value,
+            phone: document.getElementById('profPhone').value,
+            title: document.getElementById('profTitle').value,
+            location: document.getElementById('profLocation').value,
+            experience_years: document.getElementById('profExp').value,
+            linkedin_url: document.getElementById('profLinkedin').value,
+            skills: document.getElementById('profSkills').value,
+          },
+        });
+        document.getElementById('navUserName').textContent = res.user.full_name;
+        Ascenso.setAlert('profileAlert', 'Profile saved to database.', 'success');
+      } catch (err) {
+        Ascenso.setAlert('profileAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+
+    document.getElementById('changePassForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await Ascenso.api('/api/auth/change-password', {
+          method: 'POST',
+          body: {
+            currentPassword: document.getElementById('curPass').value,
+            newPassword: document.getElementById('newPass').value,
+          },
+        });
+        document.getElementById('changePassForm').reset();
+        Ascenso.setAlert('passAlert', Ascenso.escapeHtml(res.message), 'success');
+      } catch (err) {
+        Ascenso.setAlert('passAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+
+    window.viewJdModal = function (appId) {
+      const a = appsCache.find((x) => x.id === appId);
+      if (!a) return;
+      const resp = (a.job_responsibilities || '').split('|').filter(Boolean);
+      openPreviewModal(`Job Description — ${a.job_title}`, `
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+          <span class="badge badge-blue">${Ascenso.escapeHtml(a.job_code)}</span>
+          <span class="badge badge-slate">${Ascenso.escapeHtml(a.job_location)}</span>
+          <span class="badge badge-slate">${Ascenso.escapeHtml(a.experience_label || '')}</span>
+          <span class="badge ${Ascenso.statusBadgeClass(a.status)}">Status: ${Ascenso.escapeHtml(a.status)}</span>
+        </div>
+        <h4 style="color:var(--navy-900);margin-bottom:6px;">Role Overview</h4>
+        <p style="font-size:0.9rem;color:var(--text-secondary);line-height:1.65;margin-bottom:16px;">${Ascenso.escapeHtml(a.job_description || 'No description available.')}</p>
+        ${resp.length ? `<h4 style="color:var(--navy-900);margin-bottom:6px;">Key Responsibilities</h4><ul style="padding-left:18px;font-size:0.87rem;color:var(--text-secondary);display:grid;gap:6px;margin-bottom:18px;">${resp.map((r) => `<li>${Ascenso.escapeHtml(r.trim())}</li>`).join('')}</ul>` : ''}
+        <div style="display:flex;gap:10px;justify-content:flex-end;border-top:1px solid var(--border);padding-top:14px;">
+          <button type="button" class="btn btn-blue btn-sm" onclick="viewResumeModal(${a.id})">View Submitted Resume</button>
+        </div>
+      `);
+    };
+
+    window.viewResumeModal = async function (appId) {
+      openPreviewModal('Loading Resume...', '<p style="color:var(--text-muted);">Fetching resume preview from server...</p>');
+      try {
+        const data = await Ascenso.api(`/api/applications/${appId}/preview`);
+        const previewBlock = data.canInlinePdf
+          ? `<iframe src="${data.inlineUrl}" title="Resume PDF Preview" style="width:100%;height:460px;border:1px solid var(--border);border-radius:8px;background:#fff;"></iframe>`
+          : (data.canInlineImage
+              ? `<div style="text-align:center;margin-bottom:12px;"><img src="${data.inlineUrl}" alt="Scanned Resume" style="max-width:100%;max-height:380px;border:1px solid var(--border);border-radius:8px;" /></div>` +
+                (data.textContent ? `<details><summary style="font-size:0.82rem;font-weight:700;color:var(--blue-700);cursor:pointer;margin-bottom:8px;">View OCR-Extracted Text</summary><pre style="white-space:pre-wrap;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:12px;font-family:inherit;font-size:0.82rem;max-height:220px;overflow:auto;">${Ascenso.escapeHtml(data.textContent)}</pre></details>` : '')
+              : (data.textContent
+                  ? `<pre style="white-space:pre-wrap;word-wrap:break-word;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:16px;font-family:inherit;font-size:0.86rem;line-height:1.6;max-height:430px;overflow:auto;color:var(--text-primary);">${Ascenso.escapeHtml(data.textContent)}</pre>`
+                  : `<div class="alert alert-info show">Inline text preview is unavailable for this file format. Click Download below to inspect the original file.</div>`));
+
+        openPreviewModal(`Resume — ${data.originalName}`, `
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <div style="font-size:0.82rem;color:var(--text-secondary);">
+              <strong>${Ascenso.escapeHtml(data.jobTitle)}</strong> (${Ascenso.escapeHtml(data.jobCode)}) &bull; ATS Score: <strong style="color:${data.atsScore >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${data.atsScore}/100</strong>
+            </div>
+            ${data.downloadUrl ? `<a href="${data.downloadUrl}" class="btn btn-orange btn-sm">Download Resume &darr;</a>` : ''}
+          </div>
+          ${previewBlock}
+        `);
+      } catch (err) {
+        openPreviewModal('Preview Error', `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`);
+      }
+    };
+
+    document.getElementById('dashAtsFile').addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      dashUploadedFile = f || null;
+      document.getElementById('dashAtsFileName').textContent = f ? f.name : 'No file chosen';
+      if (f && (f.type === 'text/plain' || f.name.endsWith('.txt'))) {
+        document.getElementById('dashResumeText').value = await f.text();
+      }
+    });
+
+    document.getElementById('dashAtsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const job = jobsCache.find((j) => String(j.id) === document.getElementById('dashRoleSelect').value);
+      if (!job) return;
+      try {
+        const body = {
+          resumeText: document.getElementById('dashResumeText').value,
+          jobDescription: job.description,
+        };
+        if (dashUploadedFile) {
+          body.fileName = dashUploadedFile.name;
+          body.fileBase64 = await Ascenso.readFileAsBase64(dashUploadedFile);
+        }
+        const result = await Ascenso.api('/api/ats/analyze', { method: 'POST', body });
+        document.getElementById('dashAtsResult').innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+            <div><h3 style="color:var(--navy-900);">${Ascenso.escapeHtml(job.title)}</h3><p style="font-size:0.78rem;color:var(--text-muted);">${Ascenso.escapeHtml(job.job_code)} &bull; Parsed: ${Ascenso.escapeHtml(result.parseMethod)} (${result.extractedChars} chars)</p></div>
+            <div style="font-size:2rem;font-weight:800;color:${result.totalScore >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${result.totalScore}<span style="font-size:0.9rem;color:var(--text-muted);">/100</span></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px;text-align:center;">
+            <div class="stat-tile" style="padding:10px;background:var(--blue-50);border-radius:8px;"><strong>${result.breakdown.keywords.score}/40</strong><div style="font-size:0.72rem;">Keywords</div></div>
+            <div class="stat-tile" style="padding:10px;background:var(--blue-50);border-radius:8px;"><strong>${result.breakdown.sections.score}/25</strong><div style="font-size:0.72rem;">Sections</div></div>
+            <div class="stat-tile" style="padding:10px;background:var(--blue-50);border-radius:8px;"><strong>${result.breakdown.experience.score}/20</strong><div style="font-size:0.72rem;">Exp</div></div>
+            <div class="stat-tile" style="padding:10px;background:var(--blue-50);border-radius:8px;"><strong>${result.breakdown.readability.score}/15</strong><div style="font-size:0.72rem;">Format</div></div>
+          </div>
+          <div style="margin-bottom:10px;"><strong style="font-size:0.78rem;color:var(--green-700);">Matched:</strong><br/>${result.matchedKeywords.map((k) => `<span class="kw-chip matched">${Ascenso.escapeHtml(k)}</span>`).join('') || 'None'}</div>
+          <div style="margin-bottom:12px;"><strong style="font-size:0.78rem;color:var(--red-700);">Missing:</strong><br/>${result.missingKeywords.map((k) => `<span class="kw-chip missing">${Ascenso.escapeHtml(k)}</span>`).join('') || 'None'}</div>
+          <ul style="font-size:0.8rem;color:var(--text-secondary);padding-left:16px;">${result.suggestions.map((s) => `<li>${Ascenso.escapeHtml(s)}</li>`).join('')}</ul>
+        `;
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    });
+
+    loadDashboard();
+  </script>
+</body>
+</html>

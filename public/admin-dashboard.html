@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — ASCENSO AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body { background: transparent; }
+    .admin-shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar {
+      background:
+        radial-gradient(circle at 20% 10%, rgba(249,115,22,0.28), transparent 44%),
+        radial-gradient(circle at 80% 88%, rgba(6,182,212,0.28), transparent 46%),
+        linear-gradient(180deg, #1e1b4b 0%, #581c87 52%, #9d174d 100%);
+      color: var(--white); padding: 20px 16px; display: flex; flex-direction: column;
+      position: sticky; top: 0; height: 100vh; box-shadow: 6px 0 28px rgba(49,46,129,0.2);
+    }
+    .sidebar-brand {
+      background: rgba(255,255,255,0.96); border-radius: var(--radius-sm); padding: 10px 12px;
+      display: flex; align-items: center; gap: 10px; margin-bottom: 22px; color: var(--indigo-950);
+    }
+    .sidebar-brand strong {
+      font-size: 0.88rem; font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--grad-sunset); -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .side-nav { display: grid; gap: 6px; }
+    .side-btn {
+      width: 100%; text-align: left; background: transparent; border: none;
+      color: #f3e8ff; font-size: 0.85rem; font-weight: 600; padding: 11px 14px;
+      border-radius: var(--radius-sm); cursor: pointer; transition: all 0.16s ease;
+    }
+    .side-btn:hover { background: rgba(255,255,255,0.14); color: var(--white); transform: translateX(2px); }
+    .side-btn.active { background: var(--grad-ocean); color: var(--white); box-shadow: 0 6px 18px rgba(6,182,212,0.34); }
+    .sidebar-bottom { margin-top: auto; border-top: 1px solid rgba(255,255,255,0.2); padding-top: 14px; }
+    .sidebar-user { font-size: 0.82rem; margin-bottom: 10px; line-height: 1.3; }
+    .sidebar-user span { display: block; font-size: 0.72rem; color: #fde68a; }
+
+    .admin-main { padding: 30px 32px 56px; overflow-x: hidden; }
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+    .page-head h1 { font-size: 1.7rem; color: var(--indigo-950); }
+    .page-head p { font-size: 0.86rem; color: var(--text-secondary); }
+    .tab-view { display: none; }
+    .tab-view.active { display: block; }
+    .security-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+
+    @media (max-width: 960px) {
+      .admin-shell { grid-template-columns: 1fr; }
+      .sidebar { position: relative; height: auto; }
+      .security-grid { grid-template-columns: 1fr; }
+      .admin-main { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="admin-shell">
+    <aside class="sidebar">
+      <a href="/" class="sidebar-brand">
+        <span id="sideLogo"></span>
+        <strong>Admin Console</strong>
+      </a>
+
+      <nav class="side-nav">
+        <button type="button" class="side-btn active" data-view="overview">Overview</button>
+        <button type="button" class="side-btn" data-view="approvals" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Approvals</span>
+          <span id="pendingBadge" class="badge badge-orange" style="display:none;font-size:0.65rem;padding:2px 7px;">0</span>
+        </button>
+        <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
+        <button type="button" class="side-btn" data-view="users">Manage Users</button>
+        <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
+        <a href="/recruiter-dashboard.html" class="side-btn" style="margin-top:8px;border:1px solid rgba(255,255,255,0.22);">View Recruiter ATS &rarr;</a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="sidebar-user">
+          <strong id="adminName">Admin</strong>
+          <span id="adminTitle">System Administrator</span>
+        </div>
+        <button type="button" class="btn btn-orange btn-sm btn-block" id="logoutBtn">Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <!-- OVERVIEW -->
+      <section class="tab-view active" id="view-overview">
+        <div class="page-head">
+          <div>
+            <h1>Admin Overview</h1>
+            <p>Only administrators can publish, close, or delete job postings and manage user accounts.</p>
+          </div>
+          <button type="button" class="btn btn-orange" onclick="switchView('jobs'); document.getElementById('newJobBtn').click();">+ Post New Role</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Open Job Posts</div><div class="kpi-val" id="ovOpenJobs">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Pending Approvals</div><div class="kpi-val orange" id="ovPending">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Approved Recruiters</div><div class="kpi-val green" id="ovRecruiters">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Recruiter-Added Candidates</div><div class="kpi-val blue" id="ovRecApps">0</div></div>
+        </div>
+
+        <div class="card" style="margin-bottom:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+            <h3 style="color:var(--indigo-950);">Admin Notifications</h3>
+            <button type="button" class="btn btn-outline-dark btn-sm" id="markReadBtn">Mark All Read</button>
+          </div>
+          <div id="notificationsList" style="display:grid;gap:10px;"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="color:var(--indigo-950);margin-bottom:8px;">Role Permissions Summary</h3>
+          <p style="font-size:0.86rem;color:var(--text-secondary);line-height:1.7;">
+            <strong>Admin:</strong> Approve/Reject new Recruiter requests &bull; Create, open, close, and delete Job Postings &bull; Manage user accounts.<br/>
+            <strong>Recruiter (Approved Only):</strong> Add candidates (with OCR + ATS scoring) &bull; View recruiter-added Applications &bull; Schedule IST interviews &bull; Log attendance.<br/>
+            <strong>Candidate:</strong> Browse open roles &bull; Apply with resume &bull; View JD &amp; submitted resume &bull; Track status &amp; interviews &bull; Enable 2FA.
+          </p>
+        </div>
+      </section>
+
+      <!-- PENDING RECRUITER APPROVALS -->
+      <section class="tab-view" id="view-approvals">
+        <div class="page-head">
+          <div>
+            <h1>Recruiter Access Approvals</h1>
+            <p>Only recruiters approved by an Admin can sign in to the Recruiter ATS portal.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Email</th><th>Phone</th><th>Title</th><th>Status</th><th>Requested</th><th>Decision</th></tr>
+            </thead>
+            <tbody id="approvalsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- JOB POSTINGS (ADMIN ONLY) -->
+      <section class="tab-view" id="view-jobs">
+        <div class="page-head">
+          <div>
+            <h1>Job Postings (Admin Only)</h1>
+            <p>Publish, reopen, close, or delete roles. Changes appear immediately on the public landing page and Careers page.</p>
+          </div>
+          <button type="button" class="btn btn-orange" id="newJobBtn">+ Post New Role</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Code</th><th>Title</th><th>Department</th><th>Location</th><th>Exp</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="adminJobsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- MANAGE USERS -->
+      <section class="tab-view" id="view-users">
+        <div class="page-head">
+          <div>
+            <h1>Manage Users</h1>
+            <p>Create new recruiter, admin, or candidate accounts stored with scrypt password hashing in SQLite.</p>
+          </div>
+          <button type="button" class="btn btn-orange" id="newUserBtn">+ Add User</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Email</th><th>Role</th><th>Approval</th><th>Title</th><th>2FA</th><th>Created</th><th>Action</th></tr>
+            </thead>
+            <tbody id="adminUsersBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECURITY (2FA) -->
+      <section class="tab-view" id="view-security">
+        <div class="page-head">
+          <div>
+            <h1>Admin Security &amp; 2FA</h1>
+            <p>Protect administrator access with Two-Step Authentication, backup codes, and password management.</p>
+          </div>
+        </div>
+        <div class="security-grid">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+              <h3 style="color:var(--indigo-950);">Two-Step Authentication (2FA)</h3>
+              <span id="twoFaStatusBadge" class="badge badge-slate">Off</span>
+            </div>
+            <div id="twoFaAlert" class="alert"></div>
+            <div id="twoFaControls"></div>
+          </div>
+          <div class="card">
+            <h3 style="color:var(--indigo-950);margin-bottom:14px;">Change Admin Password</h3>
+            <div id="passAlert" class="alert"></div>
+            <form id="changePassForm">
+              <div class="form-group"><label class="form-label" for="curPass">Current Password</label><input id="curPass" type="password" class="form-input" required /></div>
+              <div class="form-group"><label class="form-label" for="newPass">New Password (min 8 chars)</label><input id="newPass" type="password" class="form-input" required minlength="8" /></div>
+              <button type="submit" class="btn btn-blue">Update Password</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="modalClose">&times;</button>
+      <h3 id="modalTitle">Action</h3>
+      <div id="modalBody" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
+    let authState = null;
+
+    function switchView(name) {
+      document.querySelectorAll('.side-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+      document.querySelectorAll('.tab-view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+    }
+    window.switchView = switchView;
+    document.querySelectorAll('.side-btn[data-view]').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await Ascenso.api('/api/auth/logout', { method: 'POST' });
+      location.href = '/';
+    });
+
+    const modal = document.getElementById('modalBackdrop');
+    document.getElementById('modalClose').addEventListener('click', () => modal.classList.remove('open'));
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+    function openModal(title, html) {
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalBody').innerHTML = html;
+      modal.classList.add('open');
+    }
+
+    async function loadAll() {
+      authState = await Ascenso.requireAuth('admin');
+      if (!authState) return;
+      document.getElementById('adminName').textContent = authState.user.full_name;
+      document.getElementById('adminTitle').textContent = authState.user.title || 'Administrator';
+
+      const [overview, jobsData, usersData, reqData, notifData] = await Promise.all([
+        Ascenso.api('/api/admin/overview'),
+        Ascenso.api('/api/admin/jobs'),
+        Ascenso.api('/api/admin/users'),
+        Ascenso.api('/api/admin/pending-recruiters'),
+        Ascenso.api('/api/admin/notifications'),
+      ]);
+
+      document.getElementById('ovOpenJobs').textContent = overview.openRoles;
+      document.getElementById('ovPending').textContent = overview.pendingRecruiters;
+      document.getElementById('ovRecruiters').textContent = overview.recruiters;
+      document.getElementById('ovRecApps').textContent = overview.recruiterAddedApps;
+
+      const badge = document.getElementById('pendingBadge');
+      badge.style.display = overview.pendingRecruiters > 0 ? 'inline-flex' : 'none';
+      badge.textContent = overview.pendingRecruiters;
+
+      const notifEl = document.getElementById('notificationsList');
+      if (!notifData.notifications.length) {
+        notifEl.innerHTML = '<div style="font-size:0.84rem;color:var(--text-muted);">No notifications yet.</div>';
+      } else {
+        notifEl.innerHTML = notifData.notifications.map((n) => `
+          <div style="padding:12px 14px;border-radius:10px;border:1px solid ${n.is_read ? 'var(--border)' : '#f9a8d4'};background:${n.is_read ? '#fff' : 'linear-gradient(135deg,#fdf2f8,#eef2ff)'};display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:0.86rem;color:var(--indigo-950);">${Ascenso.escapeHtml(n.title)}</strong>
+              ${n.is_read ? '' : '<span class="badge badge-orange" style="margin-left:6px;">New</span>'}
+              <div style="font-size:0.8rem;color:var(--text-secondary);">${Ascenso.escapeHtml(n.message)}</div>
+            </div>
+            ${n.type === 'recruiter_request' ? `<button type="button" class="btn btn-blue btn-sm" onclick="switchView('approvals')">Review &rarr;</button>` : ''}
+          </div>
+        `).join('');
+      }
+
+      const appBody = document.getElementById('approvalsBody');
+      if (!reqData.requests.length) {
+        appBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:28px;">No pending or rejected recruiter requests.</td></tr>';
+      } else {
+        appBody.innerHTML = reqData.requests.map((r) => `
+          <tr>
+            <td><strong>${Ascenso.escapeHtml(r.full_name)}</strong></td>
+            <td>${Ascenso.escapeHtml(r.email)}</td>
+            <td>${Ascenso.escapeHtml(r.phone || '—')}</td>
+            <td>${Ascenso.escapeHtml(r.title || 'Recruiter')}</td>
+            <td><span class="badge ${r.approval_status === 'Pending' ? 'badge-amber' : 'badge-red'}">${Ascenso.escapeHtml(r.approval_status)}</span></td>
+            <td>${Ascenso.formatDate(r.created_at)}</td>
+            <td>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-blue btn-sm" onclick="decideRecruiter(${r.id}, 'Approved')">Approve</button>
+                ${r.approval_status !== 'Rejected' ? `<button class="btn btn-danger-outline btn-sm" onclick="decideRecruiter(${r.id}, 'Rejected')">Reject</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      document.getElementById('adminJobsBody').innerHTML = jobsData.jobs.map((j) => `
+        <tr>
+          <td><code>${Ascenso.escapeHtml(j.job_code)}</code></td>
+          <td><strong>${Ascenso.escapeHtml(j.title)}</strong></td>
+          <td>${Ascenso.escapeHtml(j.department)}</td>
+          <td>${Ascenso.escapeHtml(j.location)}</td>
+          <td>${Ascenso.escapeHtml(j.experience_label)}</td>
+          <td><span class="badge ${Ascenso.statusBadgeClass(j.status)}">${Ascenso.escapeHtml(j.status)}</span></td>
+          <td>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-outline-dark btn-sm" onclick="toggleJob(${j.id}, '${j.status === 'Open' ? 'Closed' : 'Open'}')">${j.status === 'Open' ? 'Close' : 'Reopen'}</button>
+              <button class="btn btn-danger-outline btn-sm" onclick="deleteJob(${j.id})">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+
+      document.getElementById('adminUsersBody').innerHTML = usersData.users.map((u) => `
+        <tr>
+          <td><strong>${Ascenso.escapeHtml(u.full_name)}</strong></td>
+          <td>${Ascenso.escapeHtml(u.email)}</td>
+          <td><span class="badge ${u.role === 'admin' ? 'badge-orange' : (u.role === 'recruiter' ? 'badge-blue' : 'badge-slate')}">${Ascenso.escapeHtml(u.role)}</span></td>
+          <td><span class="badge ${u.approval_status === 'Approved' ? 'badge-green' : (u.approval_status === 'Pending' ? 'badge-amber' : 'badge-red')}">${Ascenso.escapeHtml(u.approval_status || 'Approved')}</span></td>
+          <td>${Ascenso.escapeHtml(u.title || '—')}</td>
+          <td><span class="badge ${u.two_fa_enabled ? 'badge-green' : 'badge-slate'}">${u.two_fa_enabled ? 'On' : 'Off'}</span></td>
+          <td>${Ascenso.formatDate(u.created_at)}</td>
+          <td>
+            ${u.id !== authState.user.id
+              ? `<button class="btn btn-danger-outline btn-sm" onclick="deleteUser(${u.id})">Delete</button>`
+              : '<span style="font-size:0.75rem;color:var(--text-muted);">You</span>'}
+          </td>
+        </tr>
+      `).join('');
+
+      renderSecurityPanel();
+    }
+
+    window.decideRecruiter = async function (id, status) {
+      await Ascenso.api(`/api/admin/users/${id}/approval`, { method: 'PATCH', body: { status } });
+      Ascenso.showToast(`Recruiter ${status}!`, status === 'Approved' ? 'success' : 'info');
+      loadAll();
+    };
+
+    document.getElementById('markReadBtn').addEventListener('click', async () => {
+      await Ascenso.api('/api/admin/notifications/read-all', { method: 'POST' });
+      Ascenso.showToast('All notifications marked read', 'success');
+      loadAll();
+    });
+
+    document.getElementById('newJobBtn').addEventListener('click', () => {
+      openModal('Post New Open Role (Admin Only)', `
+        <form id="newJobForm">
+          <div class="form-group"><label class="form-label" for="njTitle">Job Title *</label><input id="njTitle" class="form-input" required placeholder="e.g., Full-Stack Engineer" /></div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="njDept">Department *</label><input id="njDept" class="form-input" required placeholder="Engineering" /></div>
+            <div class="form-group"><label class="form-label" for="njLoc">Location *</label><input id="njLoc" class="form-input" required placeholder="Bengaluru (Hybrid)" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="njExp">Experience *</label><input id="njExp" class="form-input" required value="3+ Years" /></div>
+            <div class="form-group"><label class="form-label" for="njComp">Compensation</label><input id="njComp" class="form-input" value="Undisclosed" /></div>
+          </div>
+          <div class="form-group"><label class="form-label" for="njDesc">Job Description &amp; Skills *</label><textarea id="njDesc" class="form-textarea" required placeholder="Key stack, skills, and summary..."></textarea></div>
+          <button type="submit" class="btn btn-orange btn-block">Publish Job Posting</button>
+        </form>
+      `);
+      document.getElementById('newJobForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Ascenso.api('/api/admin/jobs', {
+            method: 'POST',
+            body: {
+              title: document.getElementById('njTitle').value,
+              department: document.getElementById('njDept').value,
+              location: document.getElementById('njLoc').value,
+              experienceLabel: document.getElementById('njExp').value,
+              compensation: document.getElementById('njComp').value,
+              description: document.getElementById('njDesc').value,
+            },
+          });
+          modal.classList.remove('open');
+          Ascenso.showToast('Job posted by Admin!', 'success');
+          loadAll();
+        } catch (err) {
+          Ascenso.showToast(err.message, 'error');
+        }
+      });
+    });
+
+    window.toggleJob = async function (id, status) {
+      await Ascenso.api(`/api/admin/jobs/${id}`, { method: 'PATCH', body: { status } });
+      Ascenso.showToast(`Job marked ${status}`, 'success');
+      loadAll();
+    };
+    window.deleteJob = async function (id) {
+      if (!confirm('Delete this job posting and its associated applications?')) return;
+      await Ascenso.api(`/api/admin/jobs/${id}`, { method: 'DELETE' });
+      Ascenso.showToast('Job deleted', 'info');
+      loadAll();
+    };
+
+    document.getElementById('newUserBtn').addEventListener('click', () => {
+      openModal('Add User Account', `
+        <form id="newUserForm">
+          <div class="form-group"><label class="form-label" for="nuName">Full Name *</label><input id="nuName" class="form-input" required placeholder="Jane Doe" /></div>
+          <div class="form-group"><label class="form-label" for="nuEmail">Email *</label><input id="nuEmail" type="email" class="form-input" required placeholder="jane@ascensoai.com" /></div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="nuRole">Role *</label><select id="nuRole" class="form-select"><option value="recruiter">Recruiter</option><option value="admin">Admin</option><option value="candidate">Candidate</option></select></div>
+            <div class="form-group"><label class="form-label" for="nuTitle">Title</label><input id="nuTitle" class="form-input" placeholder="Technical Recruiter" /></div>
+          </div>
+          <div class="form-group"><label class="form-label" for="nuPass">Temporary Password (min 8 chars) *</label><input id="nuPass" type="password" class="form-input" required minlength="8" /></div>
+          <button type="submit" class="btn btn-orange btn-block">Create Account</button>
+        </form>
+      `);
+      document.getElementById('newUserForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Ascenso.api('/api/admin/users', {
+            method: 'POST',
+            body: {
+              fullName: document.getElementById('nuName').value,
+              email: document.getElementById('nuEmail').value,
+              role: document.getElementById('nuRole').value,
+              title: document.getElementById('nuTitle').value,
+              password: document.getElementById('nuPass').value,
+            },
+          });
+          modal.classList.remove('open');
+          Ascenso.showToast('User account created!', 'success');
+          loadAll();
+        } catch (err) {
+          Ascenso.showToast(err.message, 'error');
+        }
+      });
+    });
+
+    window.deleteUser = async function (id) {
+      if (!confirm('Delete this user account?')) return;
+      try {
+        await Ascenso.api(`/api/admin/users/${id}`, { method: 'DELETE' });
+        Ascenso.showToast('User deleted', 'info');
+        loadAll();
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    };
+
+    function renderSecurityPanel() {
+      const enabled = authState.user.two_fa_enabled;
+      const badge = document.getElementById('twoFaStatusBadge');
+      badge.className = `badge ${enabled ? 'badge-green' : 'badge-slate'}`;
+      badge.textContent = enabled ? 'Enabled' : 'Disabled';
+      const el = document.getElementById('twoFaControls');
+      if (!enabled) {
+        el.innerHTML = `
+          <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:14px;">Require a 6-digit Authenticator app or Email OTP code for every admin sign-in.</p>
+          <button type="button" class="btn btn-orange" id="start2FaBtn">Enable Two-Step Authentication</button>
+          <div id="setup2FaArea" style="margin-top:16px;"></div>
+        `;
+        document.getElementById('start2FaBtn').addEventListener('click', async () => {
+          const data = await Ascenso.api('/api/auth/2fa/setup', { method: 'POST' });
+          document.getElementById('setup2FaArea').innerHTML = `
+            <div class="alert alert-info show">
+              <strong>TOTP Secret:</strong> <code>${Ascenso.escapeHtml(data.secret)}</code>
+              ${data.currentCodeHint ? `<br/><strong>Current TOTP Code (local dev hint):</strong> <code>${data.currentCodeHint}</code>` : ''}
+            </div>
+            <form id="confirm2FaForm">
+              <div class="form-group"><label class="form-label">Enter 6-Digit Code</label><input id="actCode" class="form-input" required maxlength="6" /></div>
+              <button type="submit" class="btn btn-blue">Verify &amp; Activate 2FA</button>
+            </form>
+          `;
+          document.getElementById('confirm2FaForm').addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            try {
+              const res = await Ascenso.api('/api/auth/2fa/enable', { method: 'POST', body: { code: document.getElementById('actCode').value } });
+              authState.user.two_fa_enabled = true;
+              authState.backupCodesRemaining = res.backupCodes.length;
+              renderSecurityPanel();
+              Ascenso.setAlert('twoFaAlert', `<strong>2FA Enabled!</strong> Save backup codes:<div class="backup-grid">${res.backupCodes.map((c) => `<div class="backup-code">${c}</div>`).join('')}</div>`, 'success');
+            } catch (err) {
+              Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(err.message), 'error');
+            }
+          });
+        });
+      } else {
+        el.innerHTML = `
+          <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:14px;">2FA is active. Backup codes remaining: <strong>${authState.backupCodesRemaining}</strong></p>
+          <form id="dis2FaForm">
+            <div class="form-group"><label class="form-label">Current Password</label><input id="disPass" type="password" class="form-input" required /></div>
+            <button type="submit" class="btn btn-danger-outline">Disable 2FA</button>
+          </form>
+        `;
+        document.getElementById('dis2FaForm').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          try {
+            const res = await Ascenso.api('/api/auth/2fa/disable', { method: 'POST', body: { password: document.getElementById('disPass').value } });
+            authState.user.two_fa_enabled = false;
+            Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(res.message), 'info');
+            renderSecurityPanel();
+          } catch (err) {
+            Ascenso.setAlert('twoFaAlert', Ascenso.escapeHtml(err.message), 'error');
+          }
+        });
+      }
+    }
+
+    document.getElementById('changePassForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await Ascenso.api('/api/auth/change-password', {
+          method: 'POST',
+          body: {
+            currentPassword: document.getElementById('curPass').value,
+            newPassword: document.getElementById('newPass').value,
+          },
+        });
+        document.getElementById('changePassForm').reset();
+        Ascenso.setAlert('passAlert', Ascenso.escapeHtml(res.message), 'success');
+      } catch (err) {
+        Ascenso.setAlert('passAlert', Ascenso.escapeHtml(err.message), 'error');
+      }
+    });
+
+    loadAll();
+  </script>
+</body>
+</html>

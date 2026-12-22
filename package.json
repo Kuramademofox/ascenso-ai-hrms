@@ -1,0 +1,12 @@
+{
+  "name": "ascenso-ai-hrms-portal",
+  "version": "1.0.0",
+  "description": "Full-stack HRMS & AI Recruitment Portal with SQLite database, Forgot Password, and Two-Step Authentication (2FA)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
