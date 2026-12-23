@@ -231,6 +231,8 @@ function escapeSeoAttr(str) {
   ));
 }
 
+const DEFAULT_SITE_URL = 'https://ascenso-ai-hrms.vercel.app';
+
 function getBaseUrl(req) {
   const configured = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
   if (/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(configured)) {
@@ -242,6 +244,10 @@ function getBaseUrl(req) {
     : (process.env.VERCEL ? 'https' : 'http');
   const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`).split(',')[0].trim();
   const safeHost = /^[a-z0-9.-]+(:\d+)?$/i.test(rawHost) ? rawHost : `localhost:${PORT}`;
+  // Point all *.vercel.app preview/deployment hosts to the canonical production subdomain
+  if (/\.vercel\.app$/i.test(safeHost)) {
+    return DEFAULT_SITE_URL;
+  }
   return `${proto}://${safeHost}`;
 }
 
@@ -336,6 +342,10 @@ function serveStaticFile(req, res, pathname) {
       extraTags.push(`  <meta name="google-site-verification" content="${escapeSeoAttr(verificationCode)}" />`);
     }
     let html = fs.readFileSync(resolved, 'utf8');
+    // Remove static canonical/og:url tags first so dynamic values never duplicate
+    html = html
+      .replace(/\s*<link\s+rel=["']canonical["'][^>]*>\s*/gi, '\n')
+      .replace(/\s*<meta\s+property=["']og:url["'][^>]*>\s*/gi, '\n');
     html = html.replace('</head>', `${extraTags.join('\n')}\n</head>`);
     res.writeHead(200, headers);
     return res.end(html);

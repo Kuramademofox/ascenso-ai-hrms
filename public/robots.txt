@@ -9,4 +9,4 @@ Disallow: /recruiter-dashboard.html
 Disallow: /candidate-dashboard.html
 Disallow: /api/
 
-Sitemap: /sitemap.xml
+Sitemap: https://ascenso-ai-hrms.vercel.app/sitemap.xml
