@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Allow: /careers.html
+Disallow: /admin-login.html
+Disallow: /admin-dashboard.html
+Disallow: /recruiter-login.html
+Disallow: /recruiter-dashboard.html
+Disallow: /candidate-login.html
+Disallow: /candidate-dashboard.html
+Disallow: /api/
+
+Sitemap: /sitemap.xml

@@ -40,6 +40,7 @@ const MIME_TYPES = {
   '.tif': 'image/tiff',
   '.tiff': 'image/tiff',
   '.ico': 'image/x-icon',
+  '.xml': 'application/xml; charset=utf-8',
   '.pdf': 'application/pdf',
   '.doc': 'application/msword',
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -121,10 +122,18 @@ async function createSession(userId, userAgent = '', isHttps = false) {
   const rawToken = randomToken(32);
   const tokenHash = sha256(rawToken);
   const expiresAt = new Date(Date.now() + SESSION_TTL_HOURS * 3600 * 1000).toISOString();
-  await db.prepare(`
+  const sessRes = await db.prepare(`
     INSERT INTO sessions (user_id, token_hash, user_agent, expires_at)
     VALUES (?, ?, ?, ?)
   `).run(userId, tokenHash, String(userAgent).slice(0, 180), expiresAt);
+  // Record real login event in auth_audit_logs
+  const u = await db.prepare('SELECT email, full_name, role FROM users WHERE id = ?').get(userId);
+  if (u) {
+    await db.prepare(`
+      INSERT INTO auth_audit_logs (user_id, session_id, email, full_name, role, user_agent, status)
+      VALUES (?, ?, ?, ?, ?, ?, 'Active')
+    `).run(userId, sessRes.lastInsertRowid, u.email, u.full_name, u.role, String(userAgent).slice(0, 180));
+  }
   const secureAttr = isHttps ? '; Secure' : '';
   const cookie = `${SESSION_COOKIE}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax${secureAttr}; Max-Age=${SESSION_TTL_HOURS * 3600}`;
   return { rawToken, cookie };
@@ -143,9 +152,11 @@ async function getAuthenticatedSession(req) {
   `).get(tokenHash);
   if (!session) return null;
   if (new Date(session.expires_at).getTime() < Date.now()) {
+    await db.prepare("UPDATE auth_audit_logs SET status = 'Logged Out', logout_at = datetime('now'), duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) WHERE session_id = ? AND status = 'Active'").run(session.session_id);
     await db.prepare('DELETE FROM sessions WHERE id = ?').run(session.session_id);
     return null;
   }
+  db.prepare("UPDATE auth_audit_logs SET last_seen_at = datetime('now'), duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) WHERE session_id = ? AND status = 'Active'").run(session.session_id).catch(() => {});
   return session;
 }
 
@@ -390,8 +401,11 @@ async function handleAPI(req, res, url) {
     if (!user || !verifyPassword(password, user.password_hash)) {
       return sendJSON(res, 401, { error: 'Invalid email or password.' });
     }
-    if (expectedRole && user.role !== expectedRole) {
-      return sendJSON(res, 403, { error: `This account is registered as a ${user.role}. Please use the ${user.role} login portal.` });
+    if (expectedRole) {
+      const allowed = user.role === expectedRole || (expectedRole === 'admin' && user.role === 'co_admin');
+      if (!allowed) {
+        return sendJSON(res, 403, { error: `This account is registered as a ${user.role}. Please use the ${user.role === 'co_admin' ? 'admin' : user.role} login portal.` });
+      }
     }
     if (user.role === 'recruiter' && user.approval_status === 'Pending') {
       return sendJSON(res, 403, { error: 'Your recruiter account is pending Admin approval. The Admin has been notified.' });
@@ -487,7 +501,19 @@ async function handleAPI(req, res, url) {
   if (method === 'POST' && pathname === '/api/auth/logout') {
     const cookies = parseCookies(req.headers.cookie);
     if (cookies[SESSION_COOKIE]) {
-      await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(cookies[SESSION_COOKIE]));
+      const tokHash = sha256(cookies[SESSION_COOKIE]);
+      const sess = await db.prepare('SELECT id FROM sessions WHERE token_hash = ?').get(tokHash);
+      if (sess) {
+        await db.prepare(`
+          UPDATE auth_audit_logs
+          SET status = 'Logged Out',
+              logout_at = datetime('now'),
+              last_seen_at = datetime('now'),
+              duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER))
+          WHERE session_id = ? AND status = 'Active'
+        `).run(sess.id);
+        await db.prepare('DELETE FROM sessions WHERE id = ?').run(sess.id);
+      }
     }
     return sendJSON(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie() });
   }
@@ -749,7 +775,7 @@ async function handleAPI(req, res, url) {
       WHERE a.id = ?
     `).get(appId);
     if (!app) return sendJSON(res, 404, { error: 'Application not found.' });
-    if (session.role !== 'recruiter' && session.role !== 'admin' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
+    if (session.role !== 'recruiter' && session.role !== 'admin' && session.role !== 'co_admin' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
       return sendJSON(res, 403, { error: 'Access denied.' });
     }
 
@@ -802,7 +828,7 @@ async function handleAPI(req, res, url) {
     const appId = Number(resumeMatch[1]);
     const app = await db.prepare('SELECT * FROM applications WHERE id = ?').get(appId);
     if (!app || !app.resume_stored_name) return sendJSON(res, 404, { error: 'Resume file not found.' });
-    if (session.role !== 'recruiter' && session.role !== 'admin' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
+    if (session.role !== 'recruiter' && session.role !== 'admin' && session.role !== 'co_admin' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
       return sendJSON(res, 403, { error: 'Access denied.' });
     }
     const ext = path.extname(app.resume_original_name || app.resume_stored_name || '').toLowerCase();
@@ -882,23 +908,63 @@ async function handleAPI(req, res, url) {
     return sendJSON(res, 200, { user: sanitizeUser(updated) });
   }
 
-  // ---------- ADMIN GUARD (ONLY ADMIN CAN POST/EDIT/DELETE JOBS & MANAGE USERS) ----------
+  // ---------- ADMIN GUARD (ADMIN & CO-ADMIN) ----------
   if (pathname.startsWith('/api/admin/')) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
-    if (session.role !== 'admin') return sendJSON(res, 403, { error: 'Admin access required.' });
+    if (session.role !== 'admin' && session.role !== 'co_admin') return sendJSON(res, 403, { error: 'Admin or Co-Admin access required.' });
 
     if (method === 'GET' && pathname === '/api/admin/overview') {
       const openRoles = (await db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Open'").get()).c;
       const closedRoles = (await db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Closed'").get()).c;
       const totalUsers = (await db.prepare('SELECT COUNT(*) as c FROM users').get()).c;
       const recruiters = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'recruiter' AND approval_status = 'Approved'").get()).c;
+      const coAdmins = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'co_admin'").get()).c;
       const pendingRecruiters = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'recruiter' AND approval_status = 'Pending'").get()).c;
       const candidates = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'candidate'").get()).c;
       const totalApps = (await db.prepare('SELECT COUNT(*) as c FROM applications').get()).c;
       const recruiterAddedApps = (await db.prepare('SELECT COUNT(*) as c FROM applications WHERE added_by_recruiter = 1').get()).c;
       const unreadNotifications = (await db.prepare("SELECT COUNT(*) as c FROM notifications WHERE recipient_role = 'admin' AND is_read = 0").get()).c;
-      return sendJSON(res, 200, { openRoles, closedRoles, totalUsers, recruiters, pendingRecruiters, candidates, totalApps, recruiterAddedApps, unreadNotifications });
+      const activeSessionsCount = (await db.prepare('SELECT COUNT(*) as c FROM sessions').get()).c;
+      return sendJSON(res, 200, { openRoles, closedRoles, totalUsers, recruiters, coAdmins, pendingRecruiters, candidates, totalApps, recruiterAddedApps, unreadNotifications, activeSessionsCount });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/activity') {
+      const activeSessions = await db.prepare(`
+        SELECT s.id as session_id, s.user_id, s.user_agent, s.created_at as login_at, s.expires_at,
+               u.full_name, u.email, u.role,
+               a.last_seen_at,
+               MAX(0, CAST((julianday('now') - julianday(s.created_at)) * 86400 AS INTEGER)) as active_seconds
+        FROM sessions s
+        JOIN users u ON u.id = s.user_id
+        LEFT JOIN auth_audit_logs a ON a.session_id = s.id
+        ORDER BY s.id DESC
+      `).all();
+
+      const auditLogs = await db.prepare(`
+        SELECT id, user_id, session_id, email, full_name, role, user_agent, login_at, last_seen_at, logout_at,
+               CASE WHEN status = 'Active' THEN MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) ELSE duration_seconds END as duration_seconds,
+               status
+        FROM auth_audit_logs
+        ORDER BY id DESC
+        LIMIT 100
+      `).all();
+
+      return sendJSON(res, 200, { activeSessions, auditLogs });
+    }
+
+    const adminSessMatch = pathname.match(/^\/api\/admin\/sessions\/(\d+)$/);
+    if (method === 'DELETE' && adminSessMatch) {
+      const sid = Number(adminSessMatch[1]);
+      await db.prepare(`
+        UPDATE auth_audit_logs
+        SET status = 'Revoked',
+            logout_at = datetime('now'),
+            duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER))
+        WHERE session_id = ? AND status = 'Active'
+      `).run(sid);
+      await db.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
+      return sendJSON(res, 200, { ok: true });
     }
 
     if (method === 'GET' && pathname === '/api/admin/notifications') {
@@ -986,26 +1052,76 @@ async function handleAPI(req, res, url) {
       const fullName = String(body.fullName || '').trim();
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
-      const role = ['admin', 'recruiter', 'candidate'].includes(body.role) ? body.role : 'recruiter';
+      const allowedRoles = session.role === 'admin' ? ['admin', 'co_admin', 'recruiter', 'candidate'] : ['recruiter', 'candidate'];
+      const role = allowedRoles.includes(body.role) ? body.role : 'recruiter';
       const title = String(body.title || '').trim();
       if (!fullName || !email || !email.includes('@') || password.length < 8) {
         return sendJSON(res, 400, { error: 'Full name, valid email, and password (min 8 chars) are required.' });
       }
-      if (await db.prepare('SELECT id FROM users WHERE email = ?').get(email)) {
+      if (await db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email)) {
         return sendJSON(res, 409, { error: 'An account with this email already exists.' });
       }
+      const defaultTitle = role === 'admin' ? 'Administrator' : (role === 'co_admin' ? 'Co-Administrator' : (role === 'recruiter' ? 'Recruiter' : 'Candidate'));
       const r = await db.prepare(`
         INSERT INTO users (full_name, email, password_hash, role, approval_status, title)
         VALUES (?, ?, ?, ?, 'Approved', ?)
-      `).run(fullName, email, hashPassword(password), role, title || (role === 'admin' ? 'Administrator' : 'Recruiter'));
-      const user = await db.prepare('SELECT id, full_name, email, role, title, two_fa_enabled, created_at FROM users WHERE id = ?').get(r.lastInsertRowid);
+      `).run(fullName, email, hashPassword(password), role, title || defaultTitle);
+      const user = await db.prepare('SELECT id, full_name, email, role, approval_status, title, two_fa_enabled, created_at FROM users WHERE id = ?').get(r.lastInsertRowid);
       return sendJSON(res, 201, { user });
     }
 
     const adminUserMatch = pathname.match(/^\/api\/admin\/users\/(\d+)$/);
+    if (method === 'PATCH' && adminUserMatch) {
+      const targetId = Number(adminUserMatch[1]);
+      const target = await db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+      if (!target) return sendJSON(res, 404, { error: 'User not found.' });
+      if (session.role === 'co_admin' && target.role === 'admin') {
+        return sendJSON(res, 403, { error: 'Only a primary Admin can edit another Admin account.' });
+      }
+
+      const body = await readJSONBody(req);
+      const nextName = String(body.fullName ?? target.full_name).trim();
+      const nextEmail = String(body.email ?? target.email).trim().toLowerCase();
+      const nextTitle = String(body.title ?? target.title).trim();
+      const validRoles = session.role === 'admin' ? ['admin', 'co_admin', 'recruiter', 'candidate'] : ['recruiter', 'candidate', 'co_admin'];
+      const nextRole = validRoles.includes(body.role) ? body.role : target.role;
+      const nextApproval = ['Approved', 'Pending', 'Rejected'].includes(body.approvalStatus) ? body.approvalStatus : target.approval_status;
+
+      if (!nextName || !nextEmail || !nextEmail.includes('@')) {
+        return sendJSON(res, 400, { error: 'Valid name and email are required.' });
+      }
+      if (nextEmail !== target.email.toLowerCase()) {
+        const dup = await db.prepare('SELECT id FROM users WHERE lower(email) = ? AND id != ?').get(nextEmail, targetId);
+        if (dup) return sendJSON(res, 409, { error: 'Another user already uses that email.' });
+      }
+      if (targetId === session.id && nextRole !== target.role) {
+        return sendJSON(res, 400, { error: 'You cannot demote your own active account role.' });
+      }
+
+      await db.prepare(`
+        UPDATE users
+        SET full_name = ?, email = ?, title = ?, role = ?, approval_status = ?
+        WHERE id = ?
+      `).run(nextName, nextEmail, nextTitle, nextRole, nextApproval, targetId);
+
+      if (body.newPassword && String(body.newPassword).length > 0) {
+        if (String(body.newPassword).length < 8) {
+          return sendJSON(res, 400, { error: 'New password must be at least 8 characters.' });
+        }
+        await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(String(body.newPassword)), targetId);
+      }
+
+      const updated = await db.prepare('SELECT id, full_name, email, role, approval_status, title, two_fa_enabled, created_at FROM users WHERE id = ?').get(targetId);
+      return sendJSON(res, 200, { user: updated });
+    }
+
     if (method === 'DELETE' && adminUserMatch) {
       const targetId = Number(adminUserMatch[1]);
       if (targetId === session.id) return sendJSON(res, 400, { error: 'You cannot delete your own active admin account.' });
+      const target = await db.prepare('SELECT role FROM users WHERE id = ?').get(targetId);
+      if (target && target.role === 'admin' && session.role !== 'admin') {
+        return sendJSON(res, 403, { error: 'Only a primary Admin can delete another Admin account.' });
+      }
       await db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
       return sendJSON(res, 200, { ok: true });
     }
@@ -1015,7 +1131,7 @@ async function handleAPI(req, res, url) {
   if (pathname.startsWith('/api/recruiter/')) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
-    if (session.role !== 'recruiter' && session.role !== 'admin') return sendJSON(res, 403, { error: 'Recruiter access required.' });
+    if (session.role !== 'recruiter' && session.role !== 'admin' && session.role !== 'co_admin') return sendJSON(res, 403, { error: 'Recruiter access required.' });
 
     if (method === 'GET' && pathname === '/api/recruiter/overview') {
       const openRoles = (await db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Open'").get()).c;
@@ -1299,10 +1415,7 @@ if (!isVercel) {
       console.log(`\n========================================`);
     console.log(`  ASCENSO AI — HRMS & Talent Portal`);
     console.log(`  URL: http://localhost:${PORT}`);
-    console.log(`  DB:  ${db.engineName} (${USE_TURSO ? 'TURSO_DATABASE_URL' : DB_PATH})`);
-    console.log(`  Seeded Candidate: ananya.sharma@ascensoai.com / Candidate@2026`);
-    console.log(`  Seeded Recruiter: vikram.nair@ascensoai.com / Recruiter@2026`);
-    console.log(`  Seeded Admin:     admin@ascensoai.com / Admin@2026`);
+    console.log(`  DB:  ${db.engineName}`);
       console.log(`========================================\n`);
     });
   }).catch((err) => {

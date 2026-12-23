@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Admin Dashboard — ASCENSO AI</title>
+  <meta name="description" content="ASCENSO AI Admin & Co-Admin Console for job postings, user role management, recruiter approvals, active sessions, and audit logs." />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#4f46e5" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -71,6 +74,7 @@
         </button>
         <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
         <button type="button" class="side-btn" data-view="users">Manage Users</button>
+        <button type="button" class="side-btn" data-view="activity">Sessions &amp; Activity</button>
         <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
         <a href="/recruiter-dashboard.html" class="side-btn" style="margin-top:8px;border:1px solid rgba(255,255,255,0.22);">View Recruiter ATS &rarr;</a>
       </nav>
@@ -98,8 +102,8 @@
         <div class="kpi-grid">
           <div class="kpi-card"><div class="kpi-label">Open Job Posts</div><div class="kpi-val" id="ovOpenJobs">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Pending Approvals</div><div class="kpi-val orange" id="ovPending">0</div></div>
-          <div class="kpi-card"><div class="kpi-label">Approved Recruiters</div><div class="kpi-val green" id="ovRecruiters">0</div></div>
-          <div class="kpi-card"><div class="kpi-label">Recruiter-Added Candidates</div><div class="kpi-val blue" id="ovRecApps">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Active Sessions Now</div><div class="kpi-val green" id="ovActiveSess">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Admins &amp; Recruiters</div><div class="kpi-val blue" id="ovStaff">0</div></div>
         </div>
 
         <div class="card" style="margin-bottom:20px;">
@@ -178,6 +182,37 @@
         </div>
       </section>
 
+      <!-- SESSIONS & ACTIVITY LOGS -->
+      <section class="tab-view" id="view-activity">
+        <div class="page-head">
+          <div>
+            <h1>Sessions &amp; Login / Logout Activity</h1>
+            <p>Monitor live active user sessions, real login/logout timestamps, and total session durations from the database.</p>
+          </div>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="refreshActivityBtn">Refresh Live Data</button>
+        </div>
+
+        <h3 style="color:var(--indigo-950);margin:0 0 10px;">Live Active Sessions</h3>
+        <div class="table-wrap" style="margin-bottom:26px;">
+          <table>
+            <thead>
+              <tr><th>User</th><th>Email</th><th>Role</th><th>Logged In At</th><th>Active Duration</th><th>Device / Browser</th><th>Action</th></tr>
+            </thead>
+            <tbody id="activeSessionsBody"></tbody>
+          </table>
+        </div>
+
+        <h3 style="color:var(--indigo-950);margin:0 0 10px;">Login / Logout History</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>User</th><th>Role</th><th>Login Time</th><th>Logout Time</th><th>Duration</th><th>Status</th></tr>
+            </thead>
+            <tbody id="auditLogsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- SECURITY (2FA) -->
       <section class="tab-view" id="view-security">
         <div class="page-head">
@@ -222,6 +257,29 @@
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     let authState = null;
+    let usersCache = [];
+    let activityTickTimer = null;
+
+    function formatDuration(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const rem = s % 60;
+      if (h > 0) return `${h}h ${m}m ${rem}s`;
+      if (m > 0) return `${m}m ${rem}s`;
+      return `${rem}s`;
+    }
+
+    function formatDateTime(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
+      if (isNaN(d)) return iso;
+      return d.toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: true,
+      }) + ' IST';
+    }
 
     function switchView(name) {
       document.querySelectorAll('.side-btn[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
@@ -250,18 +308,23 @@
       document.getElementById('adminName').textContent = authState.user.full_name;
       document.getElementById('adminTitle').textContent = authState.user.title || 'Administrator';
 
-      const [overview, jobsData, usersData, reqData, notifData] = await Promise.all([
+      const [overview, jobsData, usersData, reqData, notifData, activityData] = await Promise.all([
         Ascenso.api('/api/admin/overview'),
         Ascenso.api('/api/admin/jobs'),
         Ascenso.api('/api/admin/users'),
         Ascenso.api('/api/admin/pending-recruiters'),
         Ascenso.api('/api/admin/notifications'),
+        Ascenso.api('/api/admin/activity'),
       ]);
+
+      usersCache = usersData.users;
 
       document.getElementById('ovOpenJobs').textContent = overview.openRoles;
       document.getElementById('ovPending').textContent = overview.pendingRecruiters;
-      document.getElementById('ovRecruiters').textContent = overview.recruiters;
-      document.getElementById('ovRecApps').textContent = overview.recruiterAddedApps;
+      document.getElementById('ovActiveSess').textContent = overview.activeSessionsCount;
+      document.getElementById('ovStaff').textContent = (overview.recruiters || 0) + (overview.coAdmins || 0) + 1;
+
+      renderActivityPanel(activityData);
 
       const badge = document.getElementById('pendingBadge');
       badge.style.display = overview.pendingRecruiters > 0 ? 'inline-flex' : 'none';
@@ -326,21 +389,140 @@
         <tr>
           <td><strong>${Ascenso.escapeHtml(u.full_name)}</strong></td>
           <td>${Ascenso.escapeHtml(u.email)}</td>
-          <td><span class="badge ${u.role === 'admin' ? 'badge-orange' : (u.role === 'recruiter' ? 'badge-blue' : 'badge-slate')}">${Ascenso.escapeHtml(u.role)}</span></td>
+          <td><span class="badge ${u.role === 'admin' ? 'badge-orange' : (u.role === 'co_admin' ? 'badge-amber' : (u.role === 'recruiter' ? 'badge-blue' : 'badge-slate'))}">${Ascenso.escapeHtml(u.role === 'co_admin' ? 'Co-Admin' : u.role)}</span></td>
           <td><span class="badge ${u.approval_status === 'Approved' ? 'badge-green' : (u.approval_status === 'Pending' ? 'badge-amber' : 'badge-red')}">${Ascenso.escapeHtml(u.approval_status || 'Approved')}</span></td>
           <td>${Ascenso.escapeHtml(u.title || '—')}</td>
           <td><span class="badge ${u.two_fa_enabled ? 'badge-green' : 'badge-slate'}">${u.two_fa_enabled ? 'On' : 'Off'}</span></td>
           <td>${Ascenso.formatDate(u.created_at)}</td>
           <td>
-            ${u.id !== authState.user.id
-              ? `<button class="btn btn-danger-outline btn-sm" onclick="deleteUser(${u.id})">Delete</button>`
-              : '<span style="font-size:0.75rem;color:var(--text-muted);">You</span>'}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-blue btn-sm" onclick="openEditUserModal(${u.id})">Edit</button>
+              ${u.id !== authState.user.id
+                ? `<button class="btn btn-danger-outline btn-sm" onclick="deleteUser(${u.id})">Delete</button>`
+                : '<span style="font-size:0.74rem;color:var(--text-muted);align-self:center;">You</span>'}
+            </div>
           </td>
         </tr>
       `).join('');
 
       renderSecurityPanel();
     }
+
+    function renderActivityPanel(data) {
+      const activeBody = document.getElementById('activeSessionsBody');
+      if (!data.activeSessions.length) {
+        activeBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">No active sessions.</td></tr>';
+      } else {
+        activeBody.innerHTML = data.activeSessions.map((s) => `
+          <tr>
+            <td><strong>${Ascenso.escapeHtml(s.full_name)}</strong></td>
+            <td>${Ascenso.escapeHtml(s.email)}</td>
+            <td><span class="badge ${s.role === 'admin' ? 'badge-orange' : (s.role === 'co_admin' ? 'badge-amber' : (s.role === 'recruiter' ? 'badge-blue' : 'badge-slate'))}">${Ascenso.escapeHtml(s.role === 'co_admin' ? 'Co-Admin' : s.role)}</span></td>
+            <td style="font-size:0.78rem;">${formatDateTime(s.login_at)}</td>
+            <td><strong class="live-duration" data-base-sec="${Number(s.active_seconds) || 0}" data-loaded-at="${Date.now()}" style="color:#059669;">${formatDuration(s.active_seconds)}</strong></td>
+            <td style="font-size:0.74rem;color:var(--text-muted);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${Ascenso.escapeHtml(s.user_agent || '')}">${Ascenso.escapeHtml(s.user_agent || 'Browser')}</td>
+            <td>
+              ${s.session_id !== authState.currentSessionId
+                ? `<button class="btn btn-danger-outline btn-sm" onclick="forceLogoutSession(${s.session_id})">Force Logout</button>`
+                : '<span class="badge badge-green">Current</span>'}
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      const logBody = document.getElementById('auditLogsBody');
+      if (!data.auditLogs.length) {
+        logBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">No login/logout events logged yet.</td></tr>';
+      } else {
+        logBody.innerHTML = data.auditLogs.map((l) => `
+          <tr>
+            <td><strong>${Ascenso.escapeHtml(l.full_name)}</strong><div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(l.email)}</div></td>
+            <td><span class="badge ${l.role === 'admin' ? 'badge-orange' : (l.role === 'co_admin' ? 'badge-amber' : (l.role === 'recruiter' ? 'badge-blue' : 'badge-slate'))}">${Ascenso.escapeHtml(l.role === 'co_admin' ? 'Co-Admin' : l.role)}</span></td>
+            <td style="font-size:0.78rem;">${formatDateTime(l.login_at)}</td>
+            <td style="font-size:0.78rem;">${l.logout_at ? formatDateTime(l.logout_at) : '<span style="color:#059669;font-weight:700;">Still Active</span>'}</td>
+            <td><strong>${formatDuration(l.duration_seconds)}</strong></td>
+            <td><span class="badge ${l.status === 'Active' ? 'badge-green' : (l.status === 'Revoked' ? 'badge-red' : 'badge-slate')}">${Ascenso.escapeHtml(l.status)}</span></td>
+          </tr>
+        `).join('');
+      }
+
+      clearInterval(activityTickTimer);
+      activityTickTimer = setInterval(() => {
+        document.querySelectorAll('.live-duration').forEach((el) => {
+          const baseSec = Number(el.dataset.baseSec) || 0;
+          const elapsed = Math.floor((Date.now() - Number(el.dataset.loadedAt)) / 1000);
+          el.textContent = formatDuration(baseSec + elapsed);
+        });
+      }, 1000);
+    }
+
+    document.getElementById('refreshActivityBtn').addEventListener('click', async () => {
+      const data = await Ascenso.api('/api/admin/activity');
+      renderActivityPanel(data);
+      Ascenso.showToast('Activity refreshed', 'success');
+    });
+
+    window.forceLogoutSession = async function (sid) {
+      if (!confirm('Force logout this active session?')) return;
+      await Ascenso.api(`/api/admin/sessions/${sid}`, { method: 'DELETE' });
+      Ascenso.showToast('Session revoked & logged out', 'info');
+      loadAll();
+    };
+
+    window.openEditUserModal = function (id) {
+      const u = usersCache.find((x) => x.id === id);
+      if (!u) return;
+      const isPrimaryAdmin = authState.user.role === 'admin';
+      openModal(`Edit User — ${u.full_name}`, `
+        <form id="editUserForm">
+          <div class="form-group"><label class="form-label" for="euName">Full Name *</label><input id="euName" class="form-input" required value="${Ascenso.escapeHtml(u.full_name)}" /></div>
+          <div class="form-group"><label class="form-label" for="euEmail">Email *</label><input id="euEmail" type="email" class="form-input" required value="${Ascenso.escapeHtml(u.email)}" /></div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="euRole">Role *</label>
+              <select id="euRole" class="form-select">
+                <option value="candidate" ${u.role === 'candidate' ? 'selected' : ''}>Candidate</option>
+                <option value="recruiter" ${u.role === 'recruiter' ? 'selected' : ''}>Recruiter</option>
+                <option value="co_admin" ${u.role === 'co_admin' ? 'selected' : ''}>Co-Admin</option>
+                ${isPrimaryAdmin || u.role === 'admin' ? `<option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>` : ''}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="euStatus">Approval Status</label>
+              <select id="euStatus" class="form-select">
+                <option value="Approved" ${u.approval_status === 'Approved' ? 'selected' : ''}>Approved</option>
+                <option value="Pending" ${u.approval_status === 'Pending' ? 'selected' : ''}>Pending</option>
+                <option value="Rejected" ${u.approval_status === 'Rejected' ? 'selected' : ''}>Rejected</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group"><label class="form-label" for="euTitle">Title</label><input id="euTitle" class="form-input" value="${Ascenso.escapeHtml(u.title || '')}" /></div>
+          <div class="form-group"><label class="form-label" for="euPass">New Password (leave blank to keep current)</label><input id="euPass" type="password" class="form-input" minlength="8" placeholder="Optional reset (min 8 chars)" /></div>
+          <button type="submit" class="btn btn-orange btn-block">Save Changes</button>
+        </form>
+      `);
+      document.getElementById('editUserForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Ascenso.api(`/api/admin/users/${u.id}`, {
+            method: 'PATCH',
+            body: {
+              fullName: document.getElementById('euName').value,
+              email: document.getElementById('euEmail').value,
+              role: document.getElementById('euRole').value,
+              approvalStatus: document.getElementById('euStatus').value,
+              title: document.getElementById('euTitle').value,
+              newPassword: document.getElementById('euPass').value,
+            },
+          });
+          modal.classList.remove('open');
+          Ascenso.showToast('User updated in database!', 'success');
+          loadAll();
+        } catch (err) {
+          Ascenso.showToast(err.message, 'error');
+        }
+      });
+    };
 
     window.decideRecruiter = async function (id, status) {
       await Ascenso.api(`/api/admin/users/${id}/approval`, { method: 'PATCH', body: { status } });
@@ -416,7 +598,7 @@
           <div class="form-group"><label class="form-label" for="nuName">Full Name *</label><input id="nuName" class="form-input" required placeholder="Jane Doe" /></div>
           <div class="form-group"><label class="form-label" for="nuEmail">Email *</label><input id="nuEmail" type="email" class="form-input" required placeholder="jane@ascensoai.com" /></div>
           <div class="form-row">
-            <div class="form-group"><label class="form-label" for="nuRole">Role *</label><select id="nuRole" class="form-select"><option value="recruiter">Recruiter</option><option value="admin">Admin</option><option value="candidate">Candidate</option></select></div>
+            <div class="form-group"><label class="form-label" for="nuRole">Role *</label><select id="nuRole" class="form-select"><option value="recruiter">Recruiter</option><option value="co_admin">Co-Admin</option>${authState.user.role === 'admin' ? '<option value="admin">Admin</option>' : ''}<option value="candidate">Candidate</option></select></div>
             <div class="form-group"><label class="form-label" for="nuTitle">Title</label><input id="nuTitle" class="form-input" placeholder="Technical Recruiter" /></div>
           </div>
           <div class="form-group"><label class="form-label" for="nuPass">Temporary Password (min 8 chars) *</label><input id="nuPass" type="password" class="form-input" required minlength="8" /></div>

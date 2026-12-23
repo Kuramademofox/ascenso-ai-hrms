@@ -126,17 +126,22 @@ window.Ascenso = (function () {
   async function requireAuth(expectedRole = null) {
     const loginMap = {
       admin: '/admin-login.html',
+      co_admin: '/admin-login.html',
       recruiter: '/recruiter-login.html',
       candidate: '/candidate-login.html',
     };
     const dashMap = {
       admin: '/admin-dashboard.html',
+      co_admin: '/admin-dashboard.html',
       recruiter: '/recruiter-dashboard.html',
       candidate: '/candidate-dashboard.html',
     };
     try {
       const data = await api('/api/auth/me');
-      if (expectedRole && data.user.role !== expectedRole) {
+      const roleAllowed = !expectedRole ||
+        data.user.role === expectedRole ||
+        (expectedRole === 'admin' && data.user.role === 'co_admin');
+      if (!roleAllowed) {
         location.href = dashMap[data.user.role] || '/';
         return null;
       }

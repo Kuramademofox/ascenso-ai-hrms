@@ -3,7 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Careers &amp; Application — ASCENSO AI</title>
+  <title>Careers &amp; Open Roles — ASCENSO AI</title>
+  <meta name="description" content="Browse open engineering, AI/ML, design, QA, and people operations positions at ASCENSO AI. Apply online with instant ATS resume analysis." />
+  <meta name="keywords" content="ASCENSO AI careers, open jobs, software engineer jobs Bengaluru, remote tech jobs India, apply online" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta property="og:title" content="Careers & Open Roles — ASCENSO AI" />
+  <meta property="og:description" content="Explore open roles and submit your application with instant ATS scoring." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -132,7 +140,7 @@
         const data = await Ascenso.api('/api/auth/session');
         if (data.authenticated && data.user) {
           currentUser = data.user;
-          const dashUrl = currentUser.role === 'admin'
+          const dashUrl = (currentUser.role === 'admin' || currentUser.role === 'co_admin')
             ? '/admin-dashboard.html'
             : (currentUser.role === 'recruiter' ? '/recruiter-dashboard.html' : '/candidate-dashboard.html');
           document.getElementById('headerAuthArea').innerHTML = `

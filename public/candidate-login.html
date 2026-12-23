@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Candidate Login — ASCENSO AI</title>
+  <meta name="description" content="Sign in or register for the ASCENSO AI Candidate Portal to track applications, interviews, JDs, resumes, and ATS scores." />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta property="og:title" content="Candidate Portal — ASCENSO AI" />
+  <meta property="og:description" content="Track your applications, interviews, and ATS resume compatibility." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -34,18 +39,9 @@
 
       <!-- SIGN IN TAB -->
       <form id="signinForm">
-        <div class="helper-box">
-          <div>
-            <strong>Seeded Test Account</strong>
-            Email: <code>ananya.sharma@ascensoai.com</code><br />
-            Password: <code>Candidate@2026</code>
-          </div>
-          <button type="button" class="helper-fill-btn" id="fillDemoBtn">Fill Credentials</button>
-        </div>
-
         <div class="form-group">
           <label class="form-label" for="loginEmail">Email Address</label>
-          <input id="loginEmail" type="email" class="form-input" required placeholder="ananya.sharma@ascensoai.com" />
+          <input id="loginEmail" type="email" class="form-input" required placeholder="Enter your registered email" autocomplete="email" />
         </div>
 
         <div class="form-group">
@@ -150,11 +146,6 @@
 
     tabs.forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
     document.getElementById('forgotShortcut').addEventListener('click', () => showTab('reset'));
-
-    document.getElementById('fillDemoBtn').addEventListener('click', () => {
-      document.getElementById('loginEmail').value = 'ananya.sharma@ascensoai.com';
-      document.getElementById('loginPassword').value = 'Candidate@2026';
-    });
 
     document.getElementById('cancel2FaBtn').addEventListener('click', () => showTab('signin'));
 
