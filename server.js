@@ -371,8 +371,8 @@ async function handleAPI(req, res, url) {
     }
 
     const r = await db.prepare(`
-      INSERT INTO users (full_name, email, password_hash, role, approval_status, phone, title)
-      VALUES (?, ?, ?, 'recruiter', 'Pending', ?, ?)
+      INSERT INTO users (full_name, email, password_hash, role, approval_status, hrms_access, phone, title)
+      VALUES (?, ?, ?, 'recruiter', 'Pending', 1, ?, ?)
     `).run(fullName, email, hashPassword(password), phone, title);
 
     await db.prepare(`
@@ -1101,7 +1101,7 @@ async function handleAPI(req, res, url) {
         return sendJSON(res, 409, { error: 'An account with this email already exists.' });
       }
       const defaultTitle = role === 'admin' ? 'Administrator' : (role === 'co_admin' ? 'Co-Administrator' : (role === 'recruiter' ? 'Recruiter' : 'Candidate'));
-      const hrmsAccess = body.hrmsAccess ? 1 : 0;
+      const hrmsAccess = body.hrmsAccess === false ? 0 : 1;
       const r = await db.prepare(`
         INSERT INTO users (full_name, email, password_hash, role, approval_status, hrms_access, title)
         VALUES (?, ?, ?, ?, 'Approved', ?, ?)
