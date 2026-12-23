@@ -437,11 +437,26 @@
               resumeBase64,
             },
           });
-          modal.classList.remove('open');
-          const syncMsg = res.linkedToAccount
-            ? `Synced live to ${res.candidateEmail}'s Candidate Portal!`
-            : `Will auto-appear once ${res.candidateEmail} registers!`;
-          Ascenso.showToast(`Added! ATS ${res.atsScore}/100 — ${syncMsg}`, 'success');
+          if (res.accountCreated && res.tempPassword) {
+            openModal('Candidate Added & Account Created', `
+              <div class="alert alert-success show">
+                <strong>${Ascenso.escapeHtml(res.candidateEmail)}</strong> wasn't in the database, so a Candidate Portal account was <strong>automatically created</strong> and synced with ATS score <strong>${res.atsScore}/100</strong>!
+              </div>
+              <div style="background:var(--blue-50);border:1.5px solid var(--border-strong);border-radius:10px;padding:14px;margin-bottom:16px;font-size:0.86rem;">
+                <div style="margin-bottom:6px;"><strong>Login URL:</strong> <code>/candidate-login.html</code></div>
+                <div style="margin-bottom:6px;"><strong>Email:</strong> <code>${Ascenso.escapeHtml(res.candidateEmail)}</code></div>
+                <div><strong>Temporary Password:</strong> <code id="newCandTempPass">${Ascenso.escapeHtml(res.tempPassword)}</code></div>
+              </div>
+              <div style="display:flex;gap:8px;justify-content:flex-end;">
+                <button type="button" class="btn btn-outline-dark btn-sm" onclick="navigator.clipboard?.writeText('Email: ${Ascenso.escapeHtml(res.candidateEmail)}\\nPassword: ${Ascenso.escapeHtml(res.tempPassword)}'); Ascenso.showToast('Credentials copied!', 'success');">Copy Credentials</button>
+                <button type="button" class="btn btn-orange btn-sm" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Done</button>
+              </div>
+              <p style="font-size:0.75rem;color:var(--text-muted);margin-top:10px;">Share this once with the candidate—they can change it or use Forgot Password anytime.</p>
+            `);
+          } else {
+            modal.classList.remove('open');
+            Ascenso.showToast(`Added! ATS ${res.atsScore}/100 — Synced live to ${res.candidateEmail}'s Candidate Portal!`, 'success');
+          }
           loadAll();
         } catch (err) {
           Ascenso.showToast(err.message, 'error');

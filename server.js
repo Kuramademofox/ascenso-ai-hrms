@@ -1110,7 +1110,31 @@ async function handleAPI(req, res, url) {
       const atsInput = extractedResumeText || `${fullName} ${companyName} ${roleInput} ${location} ${experienceYears} years experience`;
       const atsResult = analyzeResume(atsInput, jdForAts, experienceYears);
 
-      const linkedUserId = (await db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email))?.id || null;
+      let linkedUserId = (await db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email))?.id || null;
+      let accountCreated = false;
+      let tempPassword = '';
+
+      // Automatically create Candidate Portal account if not yet in database
+      if (!linkedUserId) {
+        tempPassword = `Ascenso@${randomToken(3).toUpperCase()}`;
+        const newUser = await db.prepare(`
+          INSERT INTO users (full_name, email, password_hash, role, approval_status, title, phone, location, experience_years, linkedin_url)
+          VALUES (?, ?, ?, 'candidate', 'Approved', ?, ?, ?, ?, ?)
+        `).run(
+          fullName,
+          email,
+          hashPassword(tempPassword),
+          roleInput || job.title,
+          phone || '',
+          location,
+          experienceYears,
+          linkedinUrl
+        );
+        linkedUserId = newUser.lastInsertRowid;
+        accountCreated = true;
+        console.log(`[AUTO CANDIDATE ACCOUNT] Created ${email} (role: candidate) via recruiter add.`);
+      }
+
       const resumeDataBase64 = body.resumeBase64 ? String(body.resumeBase64).slice(0, 4 * 1024 * 1024) : '';
 
       const result = await db.prepare(`
@@ -1142,7 +1166,9 @@ async function handleAPI(req, res, url) {
         roleTitle: customRole || job.title,
         atsScore: atsResult.totalScore,
         parseMethod,
-        linkedToAccount: Boolean(linkedUserId),
+        linkedToAccount: true,
+        accountCreated,
+        tempPassword: accountCreated ? tempPassword : null,
         candidateEmail: email,
       });
     }
