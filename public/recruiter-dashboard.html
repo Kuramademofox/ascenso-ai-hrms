@@ -320,6 +320,7 @@
           <td>
             <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
             <div style="font-size:0.74rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}${a.phone && a.phone !== '—' ? ' &bull; ' + Ascenso.escapeHtml(a.phone) : ''}</div>
+            <span class="badge ${a.candidate_registered ? 'badge-green' : 'badge-amber'}" style="margin-top:4px;font-size:0.62rem;">${a.candidate_registered ? 'Synced to Candidate Portal' : 'Auto-links on Signup'}</span>
           </td>
           <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
           <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
@@ -437,7 +438,10 @@
             },
           });
           modal.classList.remove('open');
-          Ascenso.showToast(`Candidate added! ATS Score: ${res.atsScore}/100`, 'success');
+          const syncMsg = res.linkedToAccount
+            ? `Synced live to ${res.candidateEmail}'s Candidate Portal!`
+            : `Will auto-appear once ${res.candidateEmail} registers!`;
+          Ascenso.showToast(`Added! ATS ${res.atsScore}/100 — ${syncMsg}`, 'success');
           loadAll();
         } catch (err) {
           Ascenso.showToast(err.message, 'error');

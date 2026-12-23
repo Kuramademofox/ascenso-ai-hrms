@@ -848,7 +848,9 @@ async function handleAPI(req, res, url) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     const rows = await db.prepare(`
-      SELECT i.*, j.title as job_title, j.job_code, a.status as application_status
+      SELECT i.*, COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
+             CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
+             a.current_company, a.status as application_status
       FROM interviews i
       JOIN applications a ON a.id = i.application_id
       JOIN jobs j ON j.id = a.job_id
@@ -1040,7 +1042,8 @@ async function handleAPI(req, res, url) {
                CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
                j.department, j.location as job_location,
                j.description as job_description, j.responsibilities as job_responsibilities,
-               j.experience_label
+               j.experience_label,
+               CASE WHEN a.user_id IS NOT NULL OR EXISTS(SELECT 1 FROM users u WHERE lower(u.email) = lower(a.email)) THEN 1 ELSE 0 END as candidate_registered
         FROM applications a
         JOIN jobs j ON j.id = a.job_id
         WHERE a.added_by_recruiter = 1
@@ -1107,7 +1110,7 @@ async function handleAPI(req, res, url) {
       const atsInput = extractedResumeText || `${fullName} ${companyName} ${roleInput} ${location} ${experienceYears} years experience`;
       const atsResult = analyzeResume(atsInput, jdForAts, experienceYears);
 
-      const linkedUserId = (await db.prepare('SELECT id FROM users WHERE email = ?').get(email))?.id || null;
+      const linkedUserId = (await db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email))?.id || null;
       const resumeDataBase64 = body.resumeBase64 ? String(body.resumeBase64).slice(0, 4 * 1024 * 1024) : '';
 
       const result = await db.prepare(`
@@ -1139,6 +1142,8 @@ async function handleAPI(req, res, url) {
         roleTitle: customRole || job.title,
         atsScore: atsResult.totalScore,
         parseMethod,
+        linkedToAccount: Boolean(linkedUserId),
+        candidateEmail: email,
       });
     }
 

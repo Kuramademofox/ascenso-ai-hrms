@@ -97,12 +97,12 @@
         <table>
           <thead>
             <tr>
-              <th>Job Title</th>
-              <th>Job ID</th>
-              <th>Date Applied</th>
+              <th>Company</th>
+              <th>Role / Location</th>
+              <th>Source</th>
+              <th>Date Added</th>
               <th>Status</th>
               <th>ATS Match</th>
-              <th>Notice / Mode</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -336,12 +336,15 @@
       } else {
         tbody.innerHTML = applications.map((a) => `
           <tr>
-            <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_location)}</div></td>
-            <td><code>${Ascenso.escapeHtml(a.job_code)}</code></td>
+            <td><strong>${Ascenso.escapeHtml(a.current_company || 'ASCENSO AI')}</strong></td>
+            <td>
+              <strong>${Ascenso.escapeHtml(a.job_title)}</strong>
+              <div style="font-size:0.75rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.current_location || a.job_location)} &bull; <code>${Ascenso.escapeHtml(a.job_code)}</code></div>
+            </td>
+            <td><span class="badge ${a.added_by_recruiter ? 'badge-orange' : 'badge-blue'}">${a.added_by_recruiter ? 'Recruiter Marketing' : 'Self-Applied'}</span></td>
             <td>${Ascenso.formatDate(a.applied_at)}</td>
             <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
             <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'}">${a.ats_score}/100</strong></td>
-            <td style="font-size:0.78rem;color:var(--text-secondary);">${Ascenso.escapeHtml(a.notice_period || '—')} &bull; ${Ascenso.escapeHtml(a.work_mode || '—')}</td>
             <td>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-outline-dark btn-sm" onclick="viewJdModal(${a.id})">View JD</button>
@@ -519,16 +522,17 @@
     window.viewJdModal = function (appId) {
       const a = appsCache.find((x) => x.id === appId);
       if (!a) return;
-      const resp = (a.job_responsibilities || '').split('|').filter(Boolean);
-      openPreviewModal(`Job Description — ${a.job_title}`, `
+      const jdText = a.custom_jd || a.job_description || 'No description available.';
+      const resp = a.custom_jd ? [] : (a.job_responsibilities || '').split('|').filter(Boolean);
+      openPreviewModal(`Job Description — ${a.job_title}${a.current_company ? ' (' + a.current_company + ')' : ''}`, `
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
           <span class="badge badge-blue">${Ascenso.escapeHtml(a.job_code)}</span>
-          <span class="badge badge-slate">${Ascenso.escapeHtml(a.job_location)}</span>
-          <span class="badge badge-slate">${Ascenso.escapeHtml(a.experience_label || '')}</span>
+          <span class="badge badge-slate">${Ascenso.escapeHtml(a.current_location || a.job_location)}</span>
+          <span class="badge ${a.added_by_recruiter ? 'badge-orange' : 'badge-blue'}">${a.added_by_recruiter ? 'Added by Recruiter' : 'Self-Applied'}</span>
           <span class="badge ${Ascenso.statusBadgeClass(a.status)}">Status: ${Ascenso.escapeHtml(a.status)}</span>
         </div>
-        <h4 style="color:var(--navy-900);margin-bottom:6px;">Role Overview</h4>
-        <p style="font-size:0.9rem;color:var(--text-secondary);line-height:1.65;margin-bottom:16px;">${Ascenso.escapeHtml(a.job_description || 'No description available.')}</p>
+        <h4 style="color:var(--navy-900);margin-bottom:6px;">Role Overview &amp; JD</h4>
+        <pre style="white-space:pre-wrap;font-family:inherit;font-size:0.9rem;color:var(--text-secondary);line-height:1.65;margin-bottom:16px;background:var(--blue-50);border:1px solid var(--border);border-radius:10px;padding:14px;">${Ascenso.escapeHtml(jdText)}</pre>
         ${resp.length ? `<h4 style="color:var(--navy-900);margin-bottom:6px;">Key Responsibilities</h4><ul style="padding-left:18px;font-size:0.87rem;color:var(--text-secondary);display:grid;gap:6px;margin-bottom:18px;">${resp.map((r) => `<li>${Ascenso.escapeHtml(r.trim())}</li>`).join('')}</ul>` : ''}
         <div style="display:flex;gap:10px;justify-content:flex-end;border-top:1px solid var(--border);padding-top:14px;">
           <button type="button" class="btn btn-blue btn-sm" onclick="viewResumeModal(${a.id})">View Submitted Resume</button>
