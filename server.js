@@ -211,7 +211,92 @@ function saveUploadedResume(originalName, base64Data) {
   return { originalName: path.basename(originalName), storedName };
 }
 
+const SEO_PUBLIC_PAGES = [
+  { route: '/', file: '/index.html', changefreq: 'daily', priority: '1.0' },
+  { route: '/careers.html', file: '/careers.html', changefreq: 'daily', priority: '0.9' },
+  { route: '/candidate-login.html', file: '/candidate-login.html', changefreq: 'weekly', priority: '0.8' },
+  { route: '/recruiter-login.html', file: '/recruiter-login.html', changefreq: 'weekly', priority: '0.8' },
+  { route: '/admin-login.html', file: '/admin-login.html', changefreq: 'weekly', priority: '0.6' },
+];
+const SEO_FILE_TO_ROUTE = new Map(SEO_PUBLIC_PAGES.map((p) => [p.file, p.route]));
+const PRIVATE_DASHBOARD_FILES = new Set([
+  '/admin-dashboard.html',
+  '/recruiter-dashboard.html',
+  '/candidate-dashboard.html',
+]);
+
+function escapeSeoAttr(str) {
+  return String(str || '').replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
+}
+
+function getBaseUrl(req) {
+  const configured = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(configured)) {
+    return configured;
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const proto = (forwardedProto === 'https' || forwardedProto === 'http')
+    ? forwardedProto
+    : (process.env.VERCEL ? 'https' : 'http');
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`).split(',')[0].trim();
+  const safeHost = /^[a-z0-9.-]+(:\d+)?$/i.test(rawHost) ? rawHost : `localhost:${PORT}`;
+  return `${proto}://${safeHost}`;
+}
+
+function serveRobotsTxt(req, res) {
+  const baseUrl = getBaseUrl(req);
+  const body = [
+    'User-agent: *',
+    'Allow: /',
+    'Allow: /careers.html',
+    'Allow: /candidate-login.html',
+    'Allow: /recruiter-login.html',
+    'Allow: /admin-login.html',
+    'Disallow: /admin-dashboard.html',
+    'Disallow: /recruiter-dashboard.html',
+    'Disallow: /candidate-dashboard.html',
+    'Disallow: /api/',
+    '',
+    `Sitemap: ${baseUrl}/sitemap.xml`,
+    '',
+  ].join('\n');
+  res.writeHead(200, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'public, max-age=3600',
+  });
+  return res.end(body);
+}
+
+function serveSitemapXml(req, res) {
+  const baseUrl = getBaseUrl(req);
+  const today = new Date().toISOString().slice(0, 10);
+  const urls = SEO_PUBLIC_PAGES.map((p) => {
+    const loc = escapeSeoAttr(`${baseUrl}${p.route}`);
+    return [
+      '  <url>',
+      `    <loc>${loc}</loc>`,
+      `    <lastmod>${today}</lastmod>`,
+      `    <changefreq>${p.changefreq}</changefreq>`,
+      `    <priority>${p.priority}</priority>`,
+      '  </url>',
+    ].join('\n');
+  }).join('\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+  res.writeHead(200, {
+    'Content-Type': 'application/xml; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'public, max-age=3600',
+  });
+  return res.end(xml);
+}
+
 function serveStaticFile(req, res, pathname) {
+  if (pathname === '/robots.txt') return serveRobotsTxt(req, res);
+  if (pathname === '/sitemap.xml') return serveSitemapXml(req, res);
+
   let target = pathname === '/' ? '/index.html' : pathname;
   // Clean URL shortcuts
   if (!path.extname(target)) {
@@ -230,10 +315,33 @@ function serveStaticFile(req, res, pathname) {
     return res.end('Not Found');
   }
   const ext = path.extname(resolved).toLowerCase();
-  res.writeHead(200, {
+  const headers = {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     'X-Content-Type-Options': 'nosniff',
-  });
+  };
+  if (PRIVATE_DASHBOARD_FILES.has(target)) {
+    headers['X-Robots-Tag'] = 'noindex, nofollow';
+  }
+
+  // Inject dynamic absolute canonical, og:url, and optional Google Search Console verification tag
+  if (ext === '.html' && SEO_FILE_TO_ROUTE.has(target)) {
+    const baseUrl = getBaseUrl(req);
+    const canonicalUrl = escapeSeoAttr(`${baseUrl}${SEO_FILE_TO_ROUTE.get(target)}`);
+    const verificationCode = String(process.env.GOOGLE_SITE_VERIFICATION || '').trim();
+    const extraTags = [
+      `  <link rel="canonical" href="${canonicalUrl}" />`,
+      `  <meta property="og:url" content="${canonicalUrl}" />`,
+    ];
+    if (verificationCode) {
+      extraTags.push(`  <meta name="google-site-verification" content="${escapeSeoAttr(verificationCode)}" />`);
+    }
+    let html = fs.readFileSync(resolved, 'utf8');
+    html = html.replace('</head>', `${extraTags.join('\n')}\n</head>`);
+    res.writeHead(200, headers);
+    return res.end(html);
+  }
+
+  res.writeHead(200, headers);
   fs.createReadStream(resolved).pipe(res);
 }
 
