@@ -74,6 +74,7 @@
         </button>
         <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
         <button type="button" class="side-btn" data-view="users">Manage Users</button>
+        <button type="button" class="side-btn" data-view="hrms">HRMS Reports</button>
         <button type="button" class="side-btn" data-view="activity">Sessions &amp; Activity</button>
         <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
         <a href="/recruiter-dashboard.html" class="side-btn" style="margin-top:8px;border:1px solid rgba(255,255,255,0.22);">View Recruiter ATS &rarr;</a>
@@ -206,9 +207,34 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Name</th><th>Email</th><th>Role</th><th>Approval</th><th>Title</th><th>2FA</th><th>Created</th><th>Action</th></tr>
+              <tr><th>Name</th><th>Email</th><th>Role</th><th>HRMS Access</th><th>Approval</th><th>Title</th><th>2FA</th><th>Created</th><th>Action</th></tr>
             </thead>
             <tbody id="adminUsersBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ADMIN HRMS REPORTS (LOGIN / BREAK / LOGOUT) -->
+      <section class="tab-view" id="view-hrms">
+        <div class="page-head">
+          <div>
+            <h1>Recruiter HRMS &mdash; Login, Break &amp; Logout Reports</h1>
+            <p>Only recruiters with Admin-granted HRMS access can clock in, log breaks, and clock out.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline-dark btn-sm" id="refreshAdminHrmsBtn">Refresh</button>
+            <a href="/api/admin/hrms/export.csv" class="btn btn-blue btn-sm">Export HRMS CSV</a>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;">
+          <input type="search" id="adminHrmsSearch" class="form-input" placeholder="Search HRMS shifts by employee name, email, date, or status..." />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Employee</th><th>Date</th><th>Login (IST)</th><th>Logout (IST)</th><th>Total Break</th><th>Net Work</th><th>Status</th><th>Breaks</th></tr>
+            </thead>
+            <tbody id="adminHrmsBody"></tbody>
           </table>
         </div>
       </section>
@@ -296,6 +322,7 @@
     let jobsCache = [];
     let approvalsCache = [];
     let activityCache = { activeSessions: [], auditLogs: [] };
+    let hrmsCache = { shifts: [], breaks: [] };
     let activityTickTimer = null;
 
     function formatDuration(sec) {
@@ -346,19 +373,21 @@
       document.getElementById('adminName').textContent = authState.user.full_name;
       document.getElementById('adminTitle').textContent = authState.user.title || 'Administrator';
 
-      const [overview, jobsData, usersData, reqData, notifData, activityData] = await Promise.all([
+      const [overview, jobsData, usersData, reqData, notifData, activityData, hrmsData] = await Promise.all([
         Ascenso.api('/api/admin/overview'),
         Ascenso.api('/api/admin/jobs'),
         Ascenso.api('/api/admin/users'),
         Ascenso.api('/api/admin/pending-recruiters'),
         Ascenso.api('/api/admin/notifications'),
         Ascenso.api('/api/admin/activity'),
+        Ascenso.api('/api/admin/hrms/shifts'),
       ]);
 
       usersCache = usersData.users;
       jobsCache = jobsData.jobs;
       approvalsCache = reqData.requests;
       activityCache = activityData;
+      hrmsCache = hrmsData;
 
       document.getElementById('ovOpenJobs').textContent = overview.openRoles;
       document.getElementById('ovPending').textContent = overview.pendingRecruiters;
@@ -366,6 +395,7 @@
       document.getElementById('ovStaff').textContent = (overview.recruiters || 0) + (overview.coAdmins || 0) + 1;
 
       renderActivityPanel(activityData);
+      renderAdminHrmsTable();
       renderAdminGlobalSearch();
 
       const badge = document.getElementById('pendingBadge');
@@ -488,7 +518,7 @@
       if (q) rows = rows.filter((u) => `${u.full_name} ${u.email} ${u.role} ${u.title || ''}`.toLowerCase().includes(q));
       const body = document.getElementById('adminUsersBody');
       if (!rows.length) {
-        body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">No matching users found.</td></tr>';
+        body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px;">No matching users found.</td></tr>';
         return;
       }
       body.innerHTML = rows.map((u) => `
@@ -496,6 +526,11 @@
           <td><strong>${Ascenso.escapeHtml(u.full_name)}</strong></td>
           <td>${Ascenso.escapeHtml(u.email)}</td>
           <td><span class="badge ${u.role === 'admin' ? 'badge-orange' : (u.role === 'co_admin' ? 'badge-amber' : (u.role === 'recruiter' ? 'badge-blue' : 'badge-slate'))}">${Ascenso.escapeHtml(u.role === 'co_admin' ? 'Co-Admin' : u.role)}</span></td>
+          <td>
+            ${u.role === 'recruiter'
+              ? `<button class="btn ${u.hrms_access ? 'btn-blue' : 'btn-outline-dark'} btn-sm" onclick="toggleHrmsAccess(${u.id}, ${!u.hrms_access})">${u.hrms_access ? 'HRMS: ON' : 'Grant HRMS'}</button>`
+              : `<span class="badge badge-green">${u.role === 'candidate' ? 'N/A' : 'Full'}</span>`}
+          </td>
           <td><span class="badge ${u.approval_status === 'Approved' ? 'badge-green' : (u.approval_status === 'Pending' ? 'badge-amber' : 'badge-red')}">${Ascenso.escapeHtml(u.approval_status || 'Approved')}</span></td>
           <td>${Ascenso.escapeHtml(u.title || '—')}</td>
           <td><span class="badge ${u.two_fa_enabled ? 'badge-green' : 'badge-slate'}">${u.two_fa_enabled ? 'On' : 'Off'}</span></td>
@@ -511,6 +546,50 @@
         </tr>
       `).join('');
     }
+
+    window.toggleHrmsAccess = async function (id, enable) {
+      await Ascenso.api(`/api/admin/users/${id}/hrms`, { method: 'PATCH', body: { enabled: enable } });
+      Ascenso.showToast(enable ? 'HRMS access granted!' : 'HRMS access revoked!', enable ? 'success' : 'info');
+      loadAll();
+    };
+
+    function renderAdminHrmsTable() {
+      const q = (document.getElementById('adminHrmsSearch')?.value || '').trim().toLowerCase();
+      const rows = q
+        ? (hrmsCache.shifts || []).filter((s) => `${s.employee_name} ${s.email} ${s.work_date} ${s.status}`.toLowerCase().includes(q))
+        : (hrmsCache.shifts || []);
+      const body = document.getElementById('adminHrmsBody');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:26px;">No HRMS shift records yet. Grant HRMS access to a recruiter in Manage Users.</td></tr>';
+        return;
+      }
+      body.innerHTML = rows.map((s) => `
+        <tr>
+          <td><strong>${Ascenso.escapeHtml(s.employee_name)}</strong><div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(s.email)}</div></td>
+          <td>${Ascenso.escapeHtml(s.work_date)}</td>
+          <td>${Ascenso.escapeHtml(s.login_ist)}</td>
+          <td>${Ascenso.escapeHtml(s.logout_ist || 'Active')}</td>
+          <td><strong>${formatDuration(s.total_break_seconds)}</strong></td>
+          <td><strong>${formatDuration(s.status === 'Logged Out' ? s.net_work_seconds : Math.max(0, (s.gross_seconds || 0) - (s.total_break_seconds || 0)))}</strong></td>
+          <td><span class="badge ${s.status === 'Working' ? 'badge-green' : (s.status === 'On Break' ? 'badge-amber' : 'badge-slate')}">${Ascenso.escapeHtml(s.status)}</span></td>
+          <td><button class="btn btn-outline-dark btn-sm" onclick="viewShiftBreaks(${s.id})">Breaks (${s.break_count || 0})</button></td>
+        </tr>
+      `).join('');
+    }
+    document.getElementById('adminHrmsSearch').addEventListener('input', renderAdminHrmsTable);
+    document.getElementById('refreshAdminHrmsBtn').addEventListener('click', async () => {
+      hrmsCache = await Ascenso.api('/api/admin/hrms/shifts');
+      renderAdminHrmsTable();
+      Ascenso.showToast('HRMS reports refreshed', 'success');
+    });
+
+    window.viewShiftBreaks = function (shiftId) {
+      const sh = (hrmsCache.shifts || []).find((x) => x.id === shiftId);
+      const list = (hrmsCache.breaks || []).filter((b) => b.shift_id === shiftId);
+      openModal(`Break Details — ${sh ? sh.employee_name : ''}`, list.length
+        ? `<div class="table-wrap"><table><thead><tr><th>Reason</th><th>Start (IST)</th><th>End (IST)</th><th>Duration</th></tr></thead><tbody>${list.map((b) => `<tr><td>${Ascenso.escapeHtml(b.reason)}</td><td>${Ascenso.escapeHtml(b.break_start_ist)}</td><td>${Ascenso.escapeHtml(b.break_end_ist || 'Active')}</td><td><strong>${b.break_end_ist ? formatDuration(b.duration_seconds) : 'In progress'}</strong></td></tr>`).join('')}</tbody></table></div>`
+        : '<p style="color:var(--text-muted);">No breaks logged on this shift.</p>');
+    };
     document.getElementById('adminUserSearch').addEventListener('input', renderAdminUsersTable);
     document.getElementById('adminUserRoleFilter').addEventListener('change', renderAdminUsersTable);
 
@@ -614,6 +693,10 @@
             </div>
           </div>
           <div class="form-group"><label class="form-label" for="euTitle">Title</label><input id="euTitle" class="form-input" value="${Ascenso.escapeHtml(u.title || '')}" /></div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;color:var(--indigo-950);margin-bottom:14px;cursor:pointer;">
+            <input type="checkbox" id="euHrms" ${u.hrms_access ? 'checked' : ''} />
+            Grant HRMS Access (Login / Break / Logout Tracker)
+          </label>
           <div class="form-group"><label class="form-label" for="euPass">New Password (leave blank to keep current)</label><input id="euPass" type="password" class="form-input" minlength="8" placeholder="Optional reset (min 8 chars)" /></div>
           <button type="submit" class="btn btn-orange btn-block">Save Changes</button>
         </form>
@@ -629,6 +712,7 @@
               role: document.getElementById('euRole').value,
               approvalStatus: document.getElementById('euStatus').value,
               title: document.getElementById('euTitle').value,
+              hrmsAccess: document.getElementById('euHrms').checked,
               newPassword: document.getElementById('euPass').value,
             },
           });
@@ -718,6 +802,10 @@
             <div class="form-group"><label class="form-label" for="nuRole">Role *</label><select id="nuRole" class="form-select"><option value="recruiter">Recruiter</option><option value="co_admin">Co-Admin</option>${authState.user.role === 'admin' ? '<option value="admin">Admin</option>' : ''}<option value="candidate">Candidate</option></select></div>
             <div class="form-group"><label class="form-label" for="nuTitle">Title</label><input id="nuTitle" class="form-input" placeholder="Technical Recruiter" /></div>
           </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;color:var(--indigo-950);margin-bottom:14px;cursor:pointer;">
+            <input type="checkbox" id="nuHrms" />
+            Grant HRMS Access (Login / Break / Logout Tracker)
+          </label>
           <div class="form-group"><label class="form-label" for="nuPass">Temporary Password (min 8 chars) *</label><input id="nuPass" type="password" class="form-input" required minlength="8" /></div>
           <button type="submit" class="btn btn-orange btn-block">Create Account</button>
         </form>
@@ -732,6 +820,7 @@
               email: document.getElementById('nuEmail').value,
               role: document.getElementById('nuRole').value,
               title: document.getElementById('nuTitle').value,
+              hrmsAccess: document.getElementById('nuHrms').checked,
               password: document.getElementById('nuPass').value,
             },
           });

@@ -113,6 +113,7 @@ function sanitizeUser(user) {
     skills: user.skills,
     linkedin_url: user.linkedin_url,
     approval_status: user.approval_status || 'Approved',
+    hrms_access: Boolean(user.hrms_access),
     two_fa_enabled: Boolean(user.two_fa_enabled),
     created_at: user.created_at,
   };
@@ -1049,8 +1050,40 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/admin/users') {
-      const users = await db.prepare('SELECT id, full_name, email, role, approval_status, title, location, two_fa_enabled, created_at FROM users ORDER BY id DESC').all();
+      const users = await db.prepare('SELECT id, full_name, email, role, approval_status, hrms_access, title, location, two_fa_enabled, created_at FROM users ORDER BY id DESC').all();
       return sendJSON(res, 200, { users });
+    }
+
+    const hrmsGrantMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/hrms$/);
+    if (method === 'PATCH' && hrmsGrantMatch) {
+      const body = await readJSONBody(req);
+      const targetId = Number(hrmsGrantMatch[1]);
+      const enabled = body.enabled ? 1 : 0;
+      const target = await db.prepare('SELECT id, full_name, email FROM users WHERE id = ?').get(targetId);
+      if (!target) return sendJSON(res, 404, { error: 'User not found.' });
+      await db.prepare('UPDATE users SET hrms_access = ? WHERE id = ?').run(enabled, targetId);
+      return sendJSON(res, 200, { ok: true, hrms_access: Boolean(enabled) });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/hrms/shifts') {
+      const shifts = await db.prepare(`
+        SELECT s.*,
+               (SELECT COUNT(*) FROM hrms_breaks b WHERE b.shift_id = s.id) as break_count,
+               CASE WHEN s.status IN ('Working', 'On Break') THEN MAX(0, CAST((julianday('now') - julianday(s.login_at)) * 86400 AS INTEGER)) ELSE s.net_work_seconds + s.total_break_seconds END as gross_seconds
+        FROM hrms_shifts s
+        ORDER BY s.id DESC
+        LIMIT 200
+      `).all();
+      const breaks = await db.prepare('SELECT * FROM hrms_breaks ORDER BY id DESC LIMIT 400').all();
+      return sendJSON(res, 200, { shifts, breaks });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/hrms/export.csv') {
+      const shifts = await db.prepare('SELECT * FROM hrms_shifts ORDER BY id DESC').all();
+      return sendCSV(res, 'ascenso_hrms_shifts_ist.csv', [
+        ['ID', 'Employee', 'Email', 'Department', 'Work Date', 'Login (IST)', 'Logout (IST)', 'Total Break (sec)', 'Net Work (sec)', 'Status', 'Notes'],
+        ...shifts.map((s) => [s.id, s.employee_name, s.email, s.department, s.work_date, s.login_ist, s.logout_ist, s.total_break_seconds, s.net_work_seconds, s.status, s.notes]),
+      ]);
     }
 
     if (method === 'POST' && pathname === '/api/admin/users') {
@@ -1068,11 +1101,12 @@ async function handleAPI(req, res, url) {
         return sendJSON(res, 409, { error: 'An account with this email already exists.' });
       }
       const defaultTitle = role === 'admin' ? 'Administrator' : (role === 'co_admin' ? 'Co-Administrator' : (role === 'recruiter' ? 'Recruiter' : 'Candidate'));
+      const hrmsAccess = body.hrmsAccess ? 1 : 0;
       const r = await db.prepare(`
-        INSERT INTO users (full_name, email, password_hash, role, approval_status, title)
-        VALUES (?, ?, ?, ?, 'Approved', ?)
-      `).run(fullName, email, hashPassword(password), role, title || defaultTitle);
-      const user = await db.prepare('SELECT id, full_name, email, role, approval_status, title, two_fa_enabled, created_at FROM users WHERE id = ?').get(r.lastInsertRowid);
+        INSERT INTO users (full_name, email, password_hash, role, approval_status, hrms_access, title)
+        VALUES (?, ?, ?, ?, 'Approved', ?, ?)
+      `).run(fullName, email, hashPassword(password), role, hrmsAccess, title || defaultTitle);
+      const user = await db.prepare('SELECT id, full_name, email, role, approval_status, hrms_access, title, two_fa_enabled, created_at FROM users WHERE id = ?').get(r.lastInsertRowid);
       return sendJSON(res, 201, { user });
     }
 
@@ -1092,6 +1126,7 @@ async function handleAPI(req, res, url) {
       const validRoles = session.role === 'admin' ? ['admin', 'co_admin', 'recruiter', 'candidate'] : ['recruiter', 'candidate', 'co_admin'];
       const nextRole = validRoles.includes(body.role) ? body.role : target.role;
       const nextApproval = ['Approved', 'Pending', 'Rejected'].includes(body.approvalStatus) ? body.approvalStatus : target.approval_status;
+      const nextHrms = typeof body.hrmsAccess === 'boolean' ? (body.hrmsAccess ? 1 : 0) : target.hrms_access;
 
       if (!nextName || !nextEmail || !nextEmail.includes('@')) {
         return sendJSON(res, 400, { error: 'Valid name and email are required.' });
@@ -1106,9 +1141,9 @@ async function handleAPI(req, res, url) {
 
       await db.prepare(`
         UPDATE users
-        SET full_name = ?, email = ?, title = ?, role = ?, approval_status = ?
+        SET full_name = ?, email = ?, title = ?, role = ?, approval_status = ?, hrms_access = ?
         WHERE id = ?
-      `).run(nextName, nextEmail, nextTitle, nextRole, nextApproval, targetId);
+      `).run(nextName, nextEmail, nextTitle, nextRole, nextApproval, nextHrms, targetId);
 
       if (body.newPassword && String(body.newPassword).length > 0) {
         if (String(body.newPassword).length < 8) {
@@ -1117,7 +1152,7 @@ async function handleAPI(req, res, url) {
         await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(String(body.newPassword)), targetId);
       }
 
-      const updated = await db.prepare('SELECT id, full_name, email, role, approval_status, title, two_fa_enabled, created_at FROM users WHERE id = ?').get(targetId);
+      const updated = await db.prepare('SELECT id, full_name, email, role, approval_status, hrms_access, title, two_fa_enabled, created_at FROM users WHERE id = ?').get(targetId);
       return sendJSON(res, 200, { user: updated });
     }
 
@@ -1138,6 +1173,137 @@ async function handleAPI(req, res, url) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     if (session.role !== 'recruiter' && session.role !== 'admin' && session.role !== 'co_admin') return sendJSON(res, 403, { error: 'Recruiter access required.' });
+
+    // ---------- RECRUITER HRMS (REQUIRES ADMIN-GRANTED hrms_access) ----------
+    if (pathname.startsWith('/api/recruiter/hrms/')) {
+      const hasHrms = session.role === 'admin' || session.role === 'co_admin' || Boolean(session.hrms_access);
+      if (method === 'GET' && pathname === '/api/recruiter/hrms/me') {
+        if (!hasHrms) return sendJSON(res, 200, { hrmsAccess: false, activeShift: null, activeBreak: null, shifts: [], breaks: [] });
+
+        const activeShift = await db.prepare(`
+          SELECT s.*,
+                 MAX(0, CAST((julianday('now') - julianday(s.login_at)) * 86400 AS INTEGER)) as gross_seconds
+          FROM hrms_shifts s
+          WHERE s.user_id = ? AND s.status IN ('Working', 'On Break')
+          ORDER BY s.id DESC LIMIT 1
+        `).get(session.id);
+
+        let activeBreak = null;
+        let todayBreaks = [];
+        if (activeShift) {
+          activeBreak = await db.prepare(`
+            SELECT b.*,
+                   MAX(0, CAST((julianday('now') - julianday(b.break_start_at)) * 86400 AS INTEGER)) as current_seconds
+            FROM hrms_breaks b
+            WHERE b.shift_id = ? AND (b.break_end_at = '' OR b.break_end_at IS NULL)
+            ORDER BY b.id DESC LIMIT 1
+          `).get(activeShift.id);
+          todayBreaks = await db.prepare('SELECT * FROM hrms_breaks WHERE shift_id = ? ORDER BY id DESC').all(activeShift.id);
+        }
+
+        const shifts = await db.prepare(`
+          SELECT s.*, (SELECT COUNT(*) FROM hrms_breaks b WHERE b.shift_id = s.id) as break_count
+          FROM hrms_shifts s
+          WHERE s.user_id = ?
+          ORDER BY s.id DESC LIMIT 60
+        `).all(session.id);
+
+        return sendJSON(res, 200, {
+          hrmsAccess: true,
+          istNow: getCurrentISTString(),
+          today: getTodayISTDate(),
+          activeShift: activeShift || null,
+          activeBreak: activeBreak || null,
+          todayBreaks,
+          shifts,
+        });
+      }
+
+      if (!hasHrms) {
+        return sendJSON(res, 403, { error: 'HRMS access has not been granted for your account. Contact an Admin.' });
+      }
+
+      if (method === 'POST' && pathname === '/api/recruiter/hrms/login') {
+        const existing = await db.prepare("SELECT id FROM hrms_shifts WHERE user_id = ? AND status IN ('Working', 'On Break')").get(session.id);
+        if (existing) return sendJSON(res, 409, { error: 'You already have an active shift logged in.' });
+        const body = await readJSONBody(req);
+        const dept = String(body.department || 'Recruitment').trim();
+        const notes = String(body.notes || '').trim();
+        const ist = getCurrentISTString();
+        const today = getTodayISTDate();
+        const r = await db.prepare(`
+          INSERT INTO hrms_shifts (user_id, employee_name, email, department, work_date, login_ist, status, notes)
+          VALUES (?, ?, ?, ?, ?, ?, 'Working', ?)
+        `).run(session.id, session.full_name, session.email, dept, today, ist, notes);
+        // Mirror check-in to attendance_logs
+        await db.prepare(`
+          INSERT INTO attendance_logs (employee_name, department, work_date, check_in_ist, status, notes)
+          VALUES (?, ?, ?, ?, 'Present', ?)
+        `).run(session.full_name, dept, today, ist, `HRMS Shift #${r.lastInsertRowid}`);
+        return sendJSON(res, 201, { shiftId: r.lastInsertRowid, loginIst: ist });
+      }
+
+      if (method === 'POST' && pathname === '/api/recruiter/hrms/break-start') {
+        const shift = await db.prepare("SELECT * FROM hrms_shifts WHERE user_id = ? AND status = 'Working' ORDER BY id DESC LIMIT 1").get(session.id);
+        if (!shift) return sendJSON(res, 400, { error: 'No active working shift found. Clock in first or end your current break.' });
+        const body = await readJSONBody(req);
+        const reason = String(body.reason || 'Short Break').trim();
+        const ist = getCurrentISTString();
+        await db.prepare(`
+          INSERT INTO hrms_breaks (shift_id, user_id, break_start_ist, reason)
+          VALUES (?, ?, ?, ?)
+        `).run(shift.id, session.id, ist, reason);
+        await db.prepare("UPDATE hrms_shifts SET status = 'On Break' WHERE id = ?").run(shift.id);
+        return sendJSON(res, 201, { ok: true, breakStartIst: ist });
+      }
+
+      if (method === 'POST' && pathname === '/api/recruiter/hrms/break-end') {
+        const shift = await db.prepare("SELECT * FROM hrms_shifts WHERE user_id = ? AND status = 'On Break' ORDER BY id DESC LIMIT 1").get(session.id);
+        if (!shift) return sendJSON(res, 400, { error: 'You are not currently on a break.' });
+        const brk = await db.prepare("SELECT * FROM hrms_breaks WHERE shift_id = ? AND (break_end_at = '' OR break_end_at IS NULL) ORDER BY id DESC LIMIT 1").get(shift.id);
+        const ist = getCurrentISTString();
+        if (brk) {
+          await db.prepare(`
+            UPDATE hrms_breaks
+            SET break_end_at = datetime('now'),
+                break_end_ist = ?,
+                duration_seconds = MAX(0, CAST((julianday('now') - julianday(break_start_at)) * 86400 AS INTEGER))
+            WHERE id = ?
+          `).run(ist, brk.id);
+        }
+        const totalRow = await db.prepare('SELECT COALESCE(SUM(duration_seconds), 0) as s FROM hrms_breaks WHERE shift_id = ?').get(shift.id);
+        await db.prepare("UPDATE hrms_shifts SET status = 'Working', total_break_seconds = ? WHERE id = ?").run(Number(totalRow.s || 0), shift.id);
+        return sendJSON(res, 200, { ok: true, breakEndIst: ist, totalBreakSeconds: Number(totalRow.s || 0) });
+      }
+
+      if (method === 'POST' && pathname === '/api/recruiter/hrms/logout') {
+        const shift = await db.prepare("SELECT * FROM hrms_shifts WHERE user_id = ? AND status IN ('Working', 'On Break') ORDER BY id DESC LIMIT 1").get(session.id);
+        if (!shift) return sendJSON(res, 400, { error: 'No active shift to clock out.' });
+        const ist = getCurrentISTString();
+        // Close any active break cleanly first
+        const openBrk = await db.prepare("SELECT id FROM hrms_breaks WHERE shift_id = ? AND (break_end_at = '' OR break_end_at IS NULL)").get(shift.id);
+        if (openBrk) {
+          await db.prepare(`
+            UPDATE hrms_breaks
+            SET break_end_at = datetime('now'),
+                break_end_ist = ?,
+                duration_seconds = MAX(0, CAST((julianday('now') - julianday(break_start_at)) * 86400 AS INTEGER))
+            WHERE id = ?
+          `).run(ist, openBrk.id);
+        }
+        const totalBreak = Number((await db.prepare('SELECT COALESCE(SUM(duration_seconds), 0) as s FROM hrms_breaks WHERE shift_id = ?').get(shift.id)).s || 0);
+        const grossRow = await db.prepare("SELECT MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) as g FROM hrms_shifts WHERE id = ?").get(shift.id);
+        const netWork = Math.max(0, Number(grossRow.g || 0) - totalBreak);
+        await db.prepare(`
+          UPDATE hrms_shifts
+          SET status = 'Logged Out', logout_at = datetime('now'), logout_ist = ?, total_break_seconds = ?, net_work_seconds = ?
+          WHERE id = ?
+        `).run(ist, totalBreak, netWork, shift.id);
+        // Mirror check-out in attendance_logs
+        await db.prepare("UPDATE attendance_logs SET check_out_ist = ?, status = 'Completed' WHERE notes = ?").run(ist, `HRMS Shift #${shift.id}`);
+        return sendJSON(res, 200, { ok: true, logoutIst: ist, totalBreakSeconds: totalBreak, netWorkSeconds: netWork });
+      }
+    }
 
     if (method === 'GET' && pathname === '/api/recruiter/overview') {
       const openRoles = (await db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Open'").get()).c;

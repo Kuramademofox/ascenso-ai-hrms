@@ -79,6 +79,7 @@
       <nav class="side-nav">
         <button type="button" class="side-btn active" data-view="overview">Overview</button>
         <button type="button" class="side-btn" data-view="applications">Applications</button>
+        <button type="button" class="side-btn" data-view="hrms">My HRMS (Breaks)</button>
         <button type="button" class="side-btn" data-view="attendance">Attendance Log (IST)</button>
         <button type="button" class="side-btn" data-view="ats">ATS Bulk Analyzer</button>
         <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
@@ -169,6 +170,18 @@
           </table>
         </div>
         <div id="recPagination" style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px;"></div>
+      </section>
+
+      <!-- MY HRMS (ADMIN-GRANTED LOGIN / BREAK / LOGOUT TRACKING) -->
+      <section class="tab-view" id="view-hrms">
+        <div class="page-head">
+          <div>
+            <h1>My HRMS &mdash; Shift &amp; Break Tracker</h1>
+            <p id="hrmsIstSubtitle">Track your daily Login, Break Time, and Logout synced in IST.</p>
+          </div>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="refreshHrmsBtn">Refresh HRMS</button>
+        </div>
+        <div id="hrmsPanelContainer"></div>
       </section>
 
       <!-- ATTENDANCE LOG (IST) -->
@@ -328,7 +341,168 @@
       renderAttendance(attData);
       renderBulkAtsSelect();
       renderSecurityPanel();
+      loadMyHrms();
     }
+
+    let hrmsTimer = null;
+    function fmtDur(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    async function loadMyHrms() {
+      const box = document.getElementById('hrmsPanelContainer');
+      clearInterval(hrmsTimer);
+      try {
+        const data = await Ascenso.api('/api/recruiter/hrms/me');
+        if (!data.hrmsAccess) {
+          box.innerHTML = `
+            <div class="card" style="text-align:center;padding:44px 28px;border-top:4px solid #f43f5e;">
+              <div style="font-size:2rem;margin-bottom:10px;">&#128274;</div>
+              <h2 style="color:var(--indigo-950);margin-bottom:8px;">HRMS Access Not Granted Yet</h2>
+              <p style="color:var(--text-secondary);max-width:480px;margin:0 auto;">
+                Only an <strong>Admin</strong> can grant HRMS access for recruiter accounts. Once enabled in <em>Admin Console &rarr; Manage Users</em>, you can clock in, track breaks, and clock out here.
+              </p>
+            </div>
+          `;
+          return;
+        }
+        document.getElementById('hrmsIstSubtitle').textContent = `Live Bengaluru Time: ${data.istNow} (${data.today}) — Login, Breaks & Logout recorded to database.`;
+
+        const sh = data.activeShift;
+        const brk = data.activeBreak;
+        const completedBreakSec = sh ? Number(sh.total_break_seconds || 0) : 0;
+        const activeBreakBase = brk ? Number(brk.current_seconds || 0) : 0;
+        const grossBase = sh ? Number(sh.gross_seconds || 0) : 0;
+        const loadedAt = Date.now();
+
+        let statusBadge = '<span class="badge badge-slate">Not Clocked In</span>';
+        let controlsHtml = `
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <input id="hrmsDept" class="form-input" style="max-width:200px;" value="Recruitment" placeholder="Department" />
+            <button type="button" class="btn btn-orange" id="hrmsClockInBtn">Clock In (Start Shift)</button>
+          </div>`;
+
+        if (sh && sh.status === 'Working') {
+          statusBadge = '<span class="badge badge-green">Working</span>';
+          controlsHtml = `
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <select id="hrmsBreakReason" class="form-select" style="width:auto;">
+                <option value="Tea / Coffee Break">Tea / Coffee Break</option>
+                <option value="Lunch Break">Lunch Break</option>
+                <option value="Short Break">Short Break</option>
+                <option value="Personal Break">Personal Break</option>
+              </select>
+              <button type="button" class="btn btn-blue" id="hrmsStartBreakBtn">Start Break</button>
+              <button type="button" class="btn btn-danger-outline" id="hrmsClockOutBtn">Clock Out (Logout)</button>
+            </div>`;
+        } else if (sh && sh.status === 'On Break') {
+          statusBadge = '<span class="badge badge-amber">On Break</span>';
+          controlsHtml = `
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="btn btn-orange" id="hrmsEndBreakBtn">End Break &amp; Resume Work</button>
+              <button type="button" class="btn btn-danger-outline" id="hrmsClockOutBtn">Clock Out (Logout)</button>
+            </div>`;
+        }
+
+        const breaksRows = (data.todayBreaks || []).length
+          ? data.todayBreaks.map((b) => `
+              <tr>
+                <td>${Ascenso.escapeHtml(b.reason || 'Break')}</td>
+                <td>${Ascenso.escapeHtml(b.break_start_ist)}</td>
+                <td>${Ascenso.escapeHtml(b.break_end_ist || 'Active now')}</td>
+                <td><strong>${b.break_end_ist ? fmtDur(b.duration_seconds) : 'In progress'}</strong></td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:18px;">No breaks taken during this shift.</td></tr>';
+
+        const shiftsRows = (data.shifts || []).length
+          ? data.shifts.map((s) => `
+              <tr>
+                <td>${Ascenso.escapeHtml(s.work_date)}</td>
+                <td>${Ascenso.escapeHtml(s.login_ist)}</td>
+                <td>${Ascenso.escapeHtml(s.logout_ist || '—')}</td>
+                <td><strong>${fmtDur(s.total_break_seconds)}</strong> <span style="font-size:0.72rem;color:var(--text-muted);">(${s.break_count || 0})</span></td>
+                <td><strong>${fmtDur(s.net_work_seconds)}</strong></td>
+                <td><span class="badge ${s.status === 'Working' ? 'badge-green' : (s.status === 'On Break' ? 'badge-amber' : 'badge-slate')}">${Ascenso.escapeHtml(s.status)}</span></td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:22px;">No shifts recorded yet. Click Clock In to begin!</td></tr>';
+
+        box.innerHTML = `
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Shift Status</div><div style="margin-top:6px;">${statusBadge}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Login Time (IST)</div><div class="kpi-val blue" style="font-size:1.3rem;">${Ascenso.escapeHtml(sh ? sh.login_ist : '—')}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Net Work Timer</div><div class="kpi-val green" id="hrmsNetTimer">${sh ? fmtDur(Math.max(0, grossBase - completedBreakSec - activeBreakBase)) : '00:00:00'}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Total Break Timer</div><div class="kpi-val orange" id="hrmsBreakTimer">${fmtDur(completedBreakSec + activeBreakBase)}</div></div>
+          </div>
+
+          <div class="card" style="margin-bottom:20px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">
+            <div>
+              <strong style="color:var(--indigo-950);font-size:1rem;">Shift Controls</strong>
+              <div style="font-size:0.8rem;color:var(--text-muted);">${sh ? `Shift #${sh.id} started at ${Ascenso.escapeHtml(sh.login_ist)}` : 'Ready to start your shift.'}</div>
+            </div>
+            ${controlsHtml}
+          </div>
+
+          <h3 style="color:var(--indigo-950);margin:0 0 10px;">Current Shift Break Logs</h3>
+          <div class="table-wrap" style="margin-bottom:24px;">
+            <table>
+              <thead><tr><th>Reason</th><th>Break Start (IST)</th><th>Break End (IST)</th><th>Duration</th></tr></thead>
+              <tbody>${breaksRows}</tbody>
+            </table>
+          </div>
+
+          <h3 style="color:var(--indigo-950);margin:0 0 10px;">My Shift History (Login / Break / Logout)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Login (IST)</th><th>Logout (IST)</th><th>Break Time</th><th>Net Work Time</th><th>Status</th></tr></thead>
+              <tbody>${shiftsRows}</tbody>
+            </table>
+          </div>
+        `;
+
+        if (sh) {
+          hrmsTimer = setInterval(() => {
+            const elapsed = Math.floor((Date.now() - loadedAt) / 1000);
+            const totalBrk = completedBreakSec + (brk ? activeBreakBase + elapsed : 0);
+            const netWork = Math.max(0, (grossBase + elapsed) - totalBrk);
+            const bt = document.getElementById('hrmsBreakTimer');
+            const nt = document.getElementById('hrmsNetTimer');
+            if (bt) bt.textContent = fmtDur(totalBrk);
+            if (nt) nt.textContent = fmtDur(netWork);
+          }, 1000);
+        }
+
+        document.getElementById('hrmsClockInBtn')?.addEventListener('click', async () => {
+          await Ascenso.api('/api/recruiter/hrms/login', { method: 'POST', body: { department: document.getElementById('hrmsDept').value } });
+          Ascenso.showToast('Shift clocked in (IST)!', 'success');
+          loadAll();
+        });
+        document.getElementById('hrmsStartBreakBtn')?.addEventListener('click', async () => {
+          await Ascenso.api('/api/recruiter/hrms/break-start', { method: 'POST', body: { reason: document.getElementById('hrmsBreakReason').value } });
+          Ascenso.showToast('Break started!', 'info');
+          loadMyHrms();
+        });
+        document.getElementById('hrmsEndBreakBtn')?.addEventListener('click', async () => {
+          await Ascenso.api('/api/recruiter/hrms/break-end', { method: 'POST' });
+          Ascenso.showToast('Break ended — back to work!', 'success');
+          loadMyHrms();
+        });
+        document.getElementById('hrmsClockOutBtn')?.addEventListener('click', async () => {
+          if (!confirm('Clock out and end your current shift?')) return;
+          const r = await Ascenso.api('/api/recruiter/hrms/logout', { method: 'POST' });
+          Ascenso.showToast(`Clocked out! Net work: ${fmtDur(r.netWorkSeconds)}, Break: ${fmtDur(r.totalBreakSeconds)}`, 'success');
+          loadAll();
+        });
+      } catch (err) {
+        box.innerHTML = `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`;
+      }
+    }
+    document.getElementById('refreshHrmsBtn').addEventListener('click', loadMyHrms);
 
     let recPage = 1;
     const REC_PAGE_SIZE = 15;
