@@ -172,6 +172,17 @@
           <button type="button" class="btn btn-orange" id="newUserBtn">+ Add User</button>
         </div>
 
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="search" id="adminUserSearch" class="form-input" style="flex:1;min-width:220px;" placeholder="Search users by name, email, role, or title..." />
+          <select id="adminUserRoleFilter" class="form-select" style="width:auto;">
+            <option value="All">All Roles</option>
+            <option value="admin">Admin</option>
+            <option value="co_admin">Co-Admin</option>
+            <option value="recruiter">Recruiter</option>
+            <option value="candidate">Candidate</option>
+          </select>
+        </div>
+
         <div class="table-wrap">
           <table>
             <thead>
@@ -385,7 +396,23 @@
         </tr>
       `).join('');
 
-      document.getElementById('adminUsersBody').innerHTML = usersData.users.map((u) => `
+      renderAdminUsersTable();
+
+      renderSecurityPanel();
+    }
+
+    function renderAdminUsersTable() {
+      const q = (document.getElementById('adminUserSearch')?.value || '').trim().toLowerCase();
+      const rf = document.getElementById('adminUserRoleFilter')?.value || 'All';
+      let rows = usersCache.slice();
+      if (rf !== 'All') rows = rows.filter((u) => u.role === rf);
+      if (q) rows = rows.filter((u) => `${u.full_name} ${u.email} ${u.role} ${u.title || ''}`.toLowerCase().includes(q));
+      const body = document.getElementById('adminUsersBody');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">No matching users found.</td></tr>';
+        return;
+      }
+      body.innerHTML = rows.map((u) => `
         <tr>
           <td><strong>${Ascenso.escapeHtml(u.full_name)}</strong></td>
           <td>${Ascenso.escapeHtml(u.email)}</td>
@@ -404,9 +431,9 @@
           </td>
         </tr>
       `).join('');
-
-      renderSecurityPanel();
     }
+    document.getElementById('adminUserSearch').addEventListener('input', renderAdminUsersTable);
+    document.getElementById('adminUserRoleFilter').addEventListener('change', renderAdminUsersTable);
 
     function renderActivityPanel(data) {
       const activeBody = document.getElementById('activeSessionsBody');

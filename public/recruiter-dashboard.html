@@ -141,6 +141,11 @@
           </div>
         </div>
 
+        <div class="card" style="margin-bottom:14px;padding:14px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="search" id="appSearchInput" class="form-input" style="flex:1;min-width:240px;" placeholder="Search by company, candidate name, email, role, or location..." />
+          <span id="appCountLabel" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);"></span>
+        </div>
+
         <div class="table-wrap">
           <table>
             <thead>
@@ -158,6 +163,7 @@
             <tbody id="recAppsBody"></tbody>
           </table>
         </div>
+        <div id="recPagination" style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px;"></div>
       </section>
 
       <!-- ATTENDANCE LOG (IST) -->
@@ -310,14 +316,30 @@
       renderSecurityPanel();
     }
 
+    let recPage = 1;
+    const REC_PAGE_SIZE = 15;
     function renderAppsTable() {
       const filter = document.getElementById('appStatusFilter').value;
-      const rows = filter === 'All' ? allApps : allApps.filter((a) => a.status === filter);
-      if (!rows.length) {
-        document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:32px;">No recruiter-added candidates found. Click <strong>+ Add Candidate</strong> above to add a candidate.</td></tr>`;
+      const q = (document.getElementById('appSearchInput')?.value || '').trim().toLowerCase();
+      let rows = filter === 'All' ? allApps.slice() : allApps.filter((a) => a.status === filter);
+      if (q) {
+        rows = rows.filter((a) =>
+          `${a.current_company || ''} ${a.full_name || ''} ${a.email || ''} ${a.job_title || ''} ${a.current_location || ''} ${a.job_location || ''} ${a.job_code || ''}`.toLowerCase().includes(q)
+        );
+      }
+      const totalPages = Math.max(1, Math.ceil(rows.length / REC_PAGE_SIZE));
+      if (recPage > totalPages) recPage = totalPages;
+      const start = (recPage - 1) * REC_PAGE_SIZE;
+      const pageRows = rows.slice(start, start + REC_PAGE_SIZE);
+      const countEl = document.getElementById('appCountLabel');
+      if (countEl) countEl.textContent = `${rows.length} candidate${rows.length === 1 ? '' : 's'}`;
+
+      if (!pageRows.length) {
+        document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:32px;">No matching recruiter-added candidates found. Click <strong>+ Add Candidate</strong> above to add one.</td></tr>`;
+        document.getElementById('recPagination').innerHTML = '';
         return;
       }
-      document.getElementById('recAppsBody').innerHTML = rows.map((a) => `
+      document.getElementById('recAppsBody').innerHTML = pageRows.map((a) => `
         <tr>
           <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
           <td>
@@ -343,8 +365,15 @@
           </td>
         </tr>
       `).join('');
+      const pag = document.getElementById('recPagination');
+      pag.innerHTML = totalPages > 1
+        ? `<button type="button" class="btn btn-outline-dark btn-sm" ${recPage <= 1 ? 'disabled' : ''} onclick="recPage--;renderAppsTable()">&larr; Prev</button>
+           <span style="font-size:0.8rem;font-weight:700;color:var(--text-secondary);">Page ${recPage} of ${totalPages}</span>
+           <button type="button" class="btn btn-outline-dark btn-sm" ${recPage >= totalPages ? 'disabled' : ''} onclick="recPage++;renderAppsTable()">Next &rarr;</button>`
+        : '';
     }
-    document.getElementById('appStatusFilter').addEventListener('change', renderAppsTable);
+    document.getElementById('appStatusFilter').addEventListener('change', () => { recPage = 1; renderAppsTable(); });
+    document.getElementById('appSearchInput').addEventListener('input', () => { recPage = 1; renderAppsTable(); });
 
     window.viewRecruiterJd = function (appId) {
       const a = allApps.find((x) => x.id === appId);

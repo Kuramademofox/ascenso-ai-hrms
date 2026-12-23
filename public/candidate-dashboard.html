@@ -96,6 +96,19 @@
         <div class="kpi-card"><div class="kpi-label">Rejected</div><div class="kpi-val" id="kpiRejected">0</div></div>
       </div>
 
+      <div class="card" style="margin-bottom:14px;padding:14px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <input type="search" id="candSearchInput" class="form-input" style="flex:1;min-width:220px;" placeholder="Search by company, role, location, or job code..." />
+        <select id="candStatusFilter" class="form-select" style="width:auto;min-width:150px;">
+          <option value="All">All Statuses</option>
+          <option value="Applied">Applied</option>
+          <option value="Shortlisted">Shortlisted</option>
+          <option value="Interview">Interview</option>
+          <option value="Offered">Offered</option>
+          <option value="Rejected">Rejected</option>
+        </select>
+        <span id="candCountLabel" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);"></span>
+      </div>
+
       <div class="table-wrap">
         <table>
           <thead>
@@ -114,6 +127,7 @@
           </tbody>
         </table>
       </div>
+      <div id="candPagination" style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px;"></div>
     </section>
 
     <!-- MY INTERVIEWS -->
@@ -342,30 +356,7 @@
       document.getElementById('kpiInterviews').textContent = applications.filter((a) => a.status === 'Interview').length;
       document.getElementById('kpiRejected').textContent = applications.filter((a) => a.status === 'Rejected').length;
 
-      const tbody = document.getElementById('appsTableBody');
-      if (!applications.length) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:28px;">No applications yet. <a href="/careers.html" style="color:var(--blue-700);font-weight:700;">Browse open roles &rarr;</a></td></tr>';
-      } else {
-        tbody.innerHTML = applications.map((a) => `
-          <tr>
-            <td><strong>${Ascenso.escapeHtml(a.current_company || 'ASCENSO AI')}</strong></td>
-            <td>
-              <strong>${Ascenso.escapeHtml(a.job_title)}</strong>
-              <div style="font-size:0.75rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.current_location || a.job_location)} &bull; <code>${Ascenso.escapeHtml(a.job_code)}</code></div>
-            </td>
-            <td><span class="badge ${a.added_by_recruiter ? 'badge-orange' : 'badge-blue'}">${a.added_by_recruiter ? 'Recruiter Marketing' : 'Self-Applied'}</span></td>
-            <td>${Ascenso.formatDate(a.applied_at)}</td>
-            <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
-            <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'}">${a.ats_score}/100</strong></td>
-            <td>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-outline-dark btn-sm" onclick="viewJdModal(${a.id})">View JD</button>
-                <button type="button" class="btn btn-blue btn-sm" onclick="viewResumeModal(${a.id})">View Resume</button>
-              </div>
-            </td>
-          </tr>
-        `).join('');
-      }
+      renderCandidateApps();
 
       const intEl = document.getElementById('interviewsList');
       if (!interviews.length) {
@@ -385,6 +376,61 @@
         `).join('');
       }
     }
+
+    let candPage = 1;
+    const CAND_PAGE_SIZE = 15;
+    function renderCandidateApps() {
+      const q = (document.getElementById('candSearchInput')?.value || '').trim().toLowerCase();
+      const st = document.getElementById('candStatusFilter')?.value || 'All';
+      let rows = appsCache.slice();
+      if (st !== 'All') rows = rows.filter((a) => a.status === st);
+      if (q) {
+        rows = rows.filter((a) =>
+          `${a.current_company || ''} ${a.job_title || ''} ${a.current_location || ''} ${a.job_location || ''} ${a.job_code || ''}`.toLowerCase().includes(q)
+        );
+      }
+      const totalPages = Math.max(1, Math.ceil(rows.length / CAND_PAGE_SIZE));
+      if (candPage > totalPages) candPage = totalPages;
+      const start = (candPage - 1) * CAND_PAGE_SIZE;
+      const pageRows = rows.slice(start, start + CAND_PAGE_SIZE);
+      const countEl = document.getElementById('candCountLabel');
+      if (countEl) countEl.textContent = `${rows.length} result${rows.length === 1 ? '' : 's'}`;
+
+      const tbody = document.getElementById('appsTableBody');
+      if (!pageRows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:28px;">No matching applications found.</td></tr>';
+      } else {
+        tbody.innerHTML = pageRows.map((a) => `
+          <tr>
+            <td><strong>${Ascenso.escapeHtml(a.current_company || 'ASCENSO AI')}</strong></td>
+            <td>
+              <strong>${Ascenso.escapeHtml(a.job_title)}</strong>
+              <div style="font-size:0.75rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.current_location || a.job_location)} &bull; <code>${Ascenso.escapeHtml(a.job_code)}</code></div>
+            </td>
+            <td><span class="badge ${a.added_by_recruiter ? 'badge-orange' : 'badge-blue'}">${a.added_by_recruiter ? 'Recruiter Marketing' : 'Self-Applied'}</span></td>
+            <td>${Ascenso.formatDate(a.applied_at)}</td>
+            <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
+            <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'}">${a.ats_score}/100</strong></td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline-dark btn-sm" onclick="viewJdModal(${a.id})">View JD</button>
+                <button type="button" class="btn btn-blue btn-sm" onclick="viewResumeModal(${a.id})">View Resume</button>
+              </div>
+            </td>
+          </tr>
+        `).join('');
+      }
+      const pag = document.getElementById('candPagination');
+      if (pag) {
+        pag.innerHTML = totalPages > 1
+          ? `<button type="button" class="btn btn-outline-dark btn-sm" ${candPage <= 1 ? 'disabled' : ''} onclick="candPage--;renderCandidateApps()">&larr; Prev</button>
+             <span style="font-size:0.8rem;font-weight:700;color:var(--text-secondary);">Page ${candPage} of ${totalPages}</span>
+             <button type="button" class="btn btn-outline-dark btn-sm" ${candPage >= totalPages ? 'disabled' : ''} onclick="candPage++;renderCandidateApps()">Next &rarr;</button>`
+          : '';
+      }
+    }
+    document.getElementById('candSearchInput').addEventListener('input', () => { candPage = 1; renderCandidateApps(); });
+    document.getElementById('candStatusFilter').addEventListener('change', () => { candPage = 1; renderCandidateApps(); });
 
     function renderSecurityPanel() {
       const enabled = authState.user.two_fa_enabled;
