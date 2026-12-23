@@ -156,37 +156,96 @@
           <p>Keep your profile updated to auto-fill new job applications.</p>
         </div>
       </div>
-      <form class="card" id="profileForm" style="max-width:740px;">
+      <form class="card" id="profileForm" style="max-width:780px;">
         <div id="profileAlert" class="alert"></div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label" for="profName">Full Name</label>
+            <label class="form-label" for="profName">Full Name *</label>
             <input id="profName" class="form-input" required />
           </div>
           <div class="form-group">
-            <label class="form-label" for="profPhone">Phone Number</label>
-            <input id="profPhone" class="form-input" />
+            <label class="form-label" for="profEmail">Email (Login ID)</label>
+            <input id="profEmail" class="form-input" readonly style="background:#f8fafc;color:var(--text-muted);" />
           </div>
         </div>
         <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="profPhone">Phone / Mobile</label>
+            <input id="profPhone" class="form-input" placeholder="+1 / +91 ..." />
+          </div>
           <div class="form-group">
             <label class="form-label" for="profTitle">Current Title</label>
             <input id="profTitle" class="form-input" />
           </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="profAddress">Street Address</label>
+          <input id="profAddress" class="form-input" placeholder="Door No, Street, Apartment / Area" />
+        </div>
+        <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;">
           <div class="form-group">
-            <label class="form-label" for="profLocation">Location</label>
-            <input id="profLocation" class="form-input" />
+            <label class="form-label" for="profCity">City</label>
+            <input id="profCity" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="profState">State</label>
+            <input id="profState" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="profPincode">Pincode / ZIP</label>
+            <input id="profPincode" class="form-input" />
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
+            <label class="form-label" for="profVisa">Visa Status</label>
+            <input id="profVisa" class="form-input" list="candVisaOptions" placeholder="e.g., H-1B, OPT, GC, US Citizen" />
+            <datalist id="candVisaOptions">
+              <option value="US Citizen"></option>
+              <option value="Green Card (GC)"></option>
+              <option value="H-1B"></option>
+              <option value="OPT"></option>
+              <option value="STEM OPT"></option>
+              <option value="CPT"></option>
+              <option value="H4-EAD"></option>
+              <option value="L-1"></option>
+              <option value="TN"></option>
+              <option value="Indian Citizen"></option>
+            </datalist>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="profSsn" id="profSsnLabel">SSN (AES-256 Encrypted)</label>
+            <input id="profSsn" class="form-input" autocomplete="off" placeholder="XXX-XX-XXXX" />
+            <label id="profClearSsnWrap" style="display:none;align-items:center;gap:6px;font-size:0.74rem;color:#b42318;margin-top:4px;cursor:pointer;">
+              <input type="checkbox" id="profClearSsn" /> Clear saved SSN
+            </label>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="profJobTitles">Job Titles (Target / Held)</label>
+          <input id="profJobTitles" class="form-input" placeholder="e.g., EHS Manager, Safety Coordinator, Full-Stack Developer" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="profEducation">Education</label>
+          <textarea id="profEducation" class="form-textarea" style="min-height:70px;" placeholder="Degree, University, Graduation Year..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="profProExp">Professional Experience</label>
+          <textarea id="profProExp" class="form-textarea" style="min-height:92px;" placeholder="Companies, years, roles, and key achievements..."></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="profLocation">Display Location</label>
+            <input id="profLocation" class="form-input" placeholder="Auto-filled from City, State if blank" />
+          </div>
+          <div class="form-group">
             <label class="form-label" for="profExp">Total Experience (Years)</label>
             <input id="profExp" type="number" step="0.5" min="0" class="form-input" />
           </div>
-          <div class="form-group">
-            <label class="form-label" for="profLinkedin">LinkedIn / Portfolio URL</label>
-            <input id="profLinkedin" type="url" class="form-input" />
-          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="profLinkedin">LinkedIn / Portfolio URL</label>
+          <input id="profLinkedin" type="url" class="form-input" />
         </div>
         <div class="form-group">
           <label class="form-label" for="profSkills">Key Skills</label>
@@ -338,12 +397,26 @@
 
       // Populate profile
       document.getElementById('profName').value = u.full_name || '';
+      document.getElementById('profEmail').value = u.email || '';
       document.getElementById('profPhone').value = u.phone || '';
       document.getElementById('profTitle').value = u.title || '';
+      document.getElementById('profAddress').value = u.address || '';
+      document.getElementById('profCity').value = u.city || '';
+      document.getElementById('profState').value = u.state || '';
+      document.getElementById('profPincode').value = u.pincode || '';
+      document.getElementById('profVisa').value = u.visa_status || '';
+      document.getElementById('profJobTitles').value = u.job_titles || '';
+      document.getElementById('profEducation').value = u.education || '';
+      document.getElementById('profProExp').value = u.professional_experience || '';
       document.getElementById('profLocation').value = u.location || '';
       document.getElementById('profExp').value = u.experience_years || 0;
       document.getElementById('profLinkedin').value = u.linkedin_url || '';
       document.getElementById('profSkills').value = u.skills || '';
+      document.getElementById('profSsn').value = '';
+      document.getElementById('profClearSsn').checked = false;
+      document.getElementById('profSsnLabel').textContent = u.ssn_masked ? `SSN (saved: ${u.ssn_masked} — leave blank to keep)` : 'SSN (AES-256 Encrypted)';
+      document.getElementById('profSsn').placeholder = u.ssn_masked ? 'Leave blank to keep saved SSN' : 'XXX-XX-XXXX';
+      document.getElementById('profClearSsnWrap').style.display = u.ssn_masked ? 'flex' : 'none';
 
       renderSecurityPanel();
 
@@ -566,6 +639,16 @@
             full_name: document.getElementById('profName').value,
             phone: document.getElementById('profPhone').value,
             title: document.getElementById('profTitle').value,
+            address: document.getElementById('profAddress').value,
+            city: document.getElementById('profCity').value,
+            state: document.getElementById('profState').value,
+            pincode: document.getElementById('profPincode').value,
+            visa_status: document.getElementById('profVisa').value,
+            ssn: document.getElementById('profSsn').value,
+            clearSsn: document.getElementById('profClearSsn').checked,
+            job_titles: document.getElementById('profJobTitles').value,
+            education: document.getElementById('profEducation').value,
+            professional_experience: document.getElementById('profProExp').value,
             location: document.getElementById('profLocation').value,
             experience_years: document.getElementById('profExp').value,
             linkedin_url: document.getElementById('profLinkedin').value,
@@ -573,6 +656,11 @@
           },
         });
         document.getElementById('navUserName').textContent = res.user.full_name;
+        document.getElementById('profSsn').value = '';
+        document.getElementById('profClearSsn').checked = false;
+        document.getElementById('profSsnLabel').textContent = res.user.ssn_masked ? `SSN (saved: ${res.user.ssn_masked} — leave blank to keep)` : 'SSN (AES-256 Encrypted)';
+        document.getElementById('profSsn').placeholder = res.user.ssn_masked ? 'Leave blank to keep saved SSN' : 'XXX-XX-XXXX';
+        document.getElementById('profClearSsnWrap').style.display = res.user.ssn_masked ? 'flex' : 'none';
         Ascenso.setAlert('profileAlert', 'Profile saved to database.', 'success');
       } catch (err) {
         Ascenso.setAlert('profileAlert', Ascenso.escapeHtml(err.message), 'error');

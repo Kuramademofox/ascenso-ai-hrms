@@ -319,12 +319,34 @@
         <div class="card" style="margin-bottom:14px;padding:12px 16px;">
           <input type="search" id="adminHrmsSearch" class="form-input" placeholder="Search HRMS shifts by employee name, email, date, or status..." />
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap" style="margin-bottom:28px;">
           <table>
             <thead>
               <tr><th>Employee</th><th>Date</th><th>Login (IST)</th><th>Logout (IST)</th><th>Total Break</th><th>Net Work</th><th>Status</th><th>Breaks</th></tr>
             </thead>
             <tbody id="adminHrmsBody"></tbody>
+          </table>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+          <h2 style="color:var(--indigo-950);font-size:1.3rem;margin:0;">Leave Requests (Approve / Reject)</h2>
+          <a href="/api/admin/hrms/leaves/export.csv" class="btn btn-outline-dark btn-sm">Export Leaves CSV</a>
+        </div>
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="search" id="adminLeaveSearch" class="form-input" style="flex:1;min-width:220px;" placeholder="Search leave requests by employee name, email, type, date, or reason..." />
+          <select id="adminLeaveStatusFilter" class="form-select" style="width:auto;">
+            <option value="All">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Employee</th><th>Leave Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th>Admin Note</th><th>Action</th></tr>
+            </thead>
+            <tbody id="adminLeavesBody"></tbody>
           </table>
         </div>
       </section>
@@ -416,6 +438,7 @@
     let approvalsCache = [];
     let activityCache = { activeSessions: [], auditLogs: [] };
     let hrmsCache = { shifts: [], breaks: [] };
+    let leavesCache = [];
     let submissionsCache = [];
     let activityTickTimer = null;
 
@@ -468,7 +491,7 @@
       document.getElementById('adminName').textContent = authState.user.full_name;
       document.getElementById('adminTitle').textContent = authState.user.title || 'Administrator';
 
-      const [overview, jobsData, usersData, reqData, notifData, activityData, hrmsData, subData, candData] = await Promise.all([
+      const [overview, jobsData, usersData, reqData, notifData, activityData, hrmsData, subData, candData, leavesData] = await Promise.all([
         Ascenso.api('/api/admin/overview'),
         Ascenso.api('/api/admin/jobs'),
         Ascenso.api('/api/admin/users'),
@@ -478,6 +501,7 @@
         Ascenso.api('/api/admin/hrms/shifts'),
         Ascenso.api('/api/admin/submissions'),
         Ascenso.api('/api/admin/candidates'),
+        Ascenso.api('/api/admin/hrms/leaves'),
       ]);
 
       usersCache = usersData.users;
@@ -485,6 +509,7 @@
       approvalsCache = reqData.requests;
       activityCache = activityData;
       hrmsCache = hrmsData;
+      leavesCache = leavesData.leaves || [];
       submissionsCache = subData.submissions || [];
       candidatesCache = candData.candidates || [];
       recruitersCache = candData.recruiters || [];
@@ -504,6 +529,7 @@
 
       renderActivityPanel(activityData);
       renderAdminHrmsTable();
+      renderAdminLeavesTable();
       renderAdminSubmissionsTable();
       renderAdminCandidates();
       renderAdminGlobalSearch();
@@ -523,7 +549,7 @@
               ${n.is_read ? '' : '<span class="badge badge-orange" style="margin-left:6px;">New</span>'}
               <div style="font-size:0.8rem;color:var(--text-secondary);">${Ascenso.escapeHtml(n.message)}</div>
             </div>
-            ${n.type === 'recruiter_request' ? `<button type="button" class="btn btn-blue btn-sm" onclick="switchView('approvals')">Review &rarr;</button>` : ''}
+            ${n.type === 'recruiter_request' ? `<button type="button" class="btn btn-blue btn-sm" onclick="switchView('approvals')">Review &rarr;</button>` : (n.type === 'leave_request' ? `<button type="button" class="btn btn-blue btn-sm" onclick="switchView('hrms')">Review Leave &rarr;</button>` : '')}
           </div>
         `).join('');
       }
@@ -1005,10 +1031,61 @@
     }
     document.getElementById('adminHrmsSearch').addEventListener('input', renderAdminHrmsTable);
     document.getElementById('refreshAdminHrmsBtn').addEventListener('click', async () => {
-      hrmsCache = await Ascenso.api('/api/admin/hrms/shifts');
+      const [h, l] = await Promise.all([
+        Ascenso.api('/api/admin/hrms/shifts'),
+        Ascenso.api('/api/admin/hrms/leaves'),
+      ]);
+      hrmsCache = h;
+      leavesCache = l.leaves || [];
       renderAdminHrmsTable();
-      Ascenso.showToast('HRMS reports refreshed', 'success');
+      renderAdminLeavesTable();
+      Ascenso.showToast('HRMS & leave reports refreshed', 'success');
     });
+
+    function renderAdminLeavesTable() {
+      const q = (document.getElementById('adminLeaveSearch')?.value || '').trim().toLowerCase();
+      const sf = document.getElementById('adminLeaveStatusFilter')?.value || 'All';
+      let rows = leavesCache.slice();
+      if (sf !== 'All') rows = rows.filter((l) => l.status === sf);
+      if (q) rows = rows.filter((l) => `${l.employee_name} ${l.email} ${l.leave_type} ${l.start_date} ${l.end_date} ${l.reason || ''} ${l.status}`.toLowerCase().includes(q));
+      const body = document.getElementById('adminLeavesBody');
+      if (!body) return;
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">No leave requests found.</td></tr>';
+        return;
+      }
+      body.innerHTML = rows.map((l) => `
+        <tr>
+          <td><strong>${Ascenso.escapeHtml(l.employee_name)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(l.email)}</div></td>
+          <td>${Ascenso.escapeHtml(l.leave_type)}</td>
+          <td style="font-size:0.8rem;">${Ascenso.escapeHtml(l.start_date)} &rarr; ${Ascenso.escapeHtml(l.end_date)}</td>
+          <td><strong>${l.total_days}</strong></td>
+          <td style="max-width:200px;font-size:0.8rem;">${Ascenso.escapeHtml(l.reason || '—')}</td>
+          <td><span class="badge ${l.status === 'Approved' ? 'badge-green' : (l.status === 'Rejected' ? 'badge-red' : 'badge-amber')}">${Ascenso.escapeHtml(l.status)}</span></td>
+          <td style="font-size:0.78rem;color:var(--text-secondary);">${Ascenso.escapeHtml(l.admin_note || '—')}</td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${l.status !== 'Approved' ? `<button type="button" class="btn btn-blue btn-sm" onclick="decideLeave(${l.id}, 'Approved')">Approve</button>` : ''}
+              ${l.status !== 'Rejected' ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="decideLeave(${l.id}, 'Rejected')">Reject</button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+    document.getElementById('adminLeaveSearch').addEventListener('input', renderAdminLeavesTable);
+    document.getElementById('adminLeaveStatusFilter').addEventListener('change', renderAdminLeavesTable);
+
+    window.decideLeave = async function (id, status) {
+      const note = prompt(`Optional note for marking this leave ${status}:`, '') ?? null;
+      if (note === null) return;
+      try {
+        await Ascenso.api(`/api/admin/hrms/leaves/${id}`, { method: 'PATCH', body: { status, adminNote: note } });
+        Ascenso.showToast(`Leave marked ${status}!`, status === 'Approved' ? 'success' : 'info');
+        loadAll();
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    };
 
     window.viewShiftBreaks = function (shiftId) {
       const sh = (hrmsCache.shifts || []).find((x) => x.id === shiftId);

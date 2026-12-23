@@ -229,6 +229,7 @@
           <button type="button" class="btn btn-outline-dark btn-sm" id="refreshHrmsBtn">Refresh HRMS</button>
         </div>
         <div id="hrmsPanelContainer"></div>
+        <div id="hrmsLeavesContainer" style="margin-top:28px;"></div>
       </section>
 
       <!-- ATTENDANCE LOG (IST) -->
@@ -397,7 +398,129 @@
       renderBulkAtsSelect();
       renderSecurityPanel();
       loadMyHrms();
+      loadMyLeaves();
     }
+
+    async function loadMyLeaves() {
+      const box = document.getElementById('hrmsLeavesContainer');
+      if (!box) return;
+      try {
+        const data = await Ascenso.api('/api/recruiter/hrms/leaves');
+        const sm = data.summary || { pending: 0, approved: 0, rejected: 0, approvedDays: 0 };
+        const leaves = data.leaves || [];
+        const rowsHtml = leaves.length
+          ? leaves.map((l) => `
+              <tr>
+                <td><strong>${Ascenso.escapeHtml(l.leave_type)}</strong></td>
+                <td>${Ascenso.escapeHtml(l.start_date)} &rarr; ${Ascenso.escapeHtml(l.end_date)}</td>
+                <td><strong>${l.total_days}</strong></td>
+                <td style="max-width:220px;font-size:0.82rem;">${Ascenso.escapeHtml(l.reason || '—')}</td>
+                <td><span class="badge ${l.status === 'Approved' ? 'badge-green' : (l.status === 'Rejected' ? 'badge-red' : 'badge-amber')}">${Ascenso.escapeHtml(l.status)}</span></td>
+                <td style="font-size:0.8rem;color:var(--text-secondary);">${Ascenso.escapeHtml(l.admin_note || (l.reviewed_by_name ? `By ${l.reviewed_by_name}` : '—'))}</td>
+                <td>${l.status === 'Pending' ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="cancelMyLeave(${l.id})">Cancel</button>` : '—'}</td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:22px;">No leave requests submitted yet.</td></tr>';
+
+        const todayIso = new Date().toISOString().slice(0, 10);
+        box.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+            <h2 style="color:var(--indigo-950);font-size:1.25rem;margin:0;">Leave Requests &amp; History</h2>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <span class="badge badge-amber">Pending: ${sm.pending}</span>
+              <span class="badge badge-green">Approved: ${sm.approved} (${sm.approvedDays}d)</span>
+              <span class="badge badge-red">Rejected: ${sm.rejected}</span>
+            </div>
+          </div>
+          <form class="card" id="applyLeaveForm" style="margin-bottom:18px;">
+            <h3 style="color:var(--indigo-950);margin-bottom:12px;">+ Apply for Leave</h3>
+            <div class="form-row" style="grid-template-columns:1.2fr 1fr 1fr auto;align-items:end;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="lvType">Leave Type</label>
+                <select id="lvType" class="form-select">
+                  <option value="Casual Leave">Casual Leave</option>
+                  <option value="Sick Leave">Sick Leave</option>
+                  <option value="Paid Leave">Paid Leave</option>
+                  <option value="Work From Home">Work From Home</option>
+                  <option value="Emergency Leave">Emergency Leave</option>
+                  <option value="Unpaid Leave">Unpaid Leave</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="lvStart">Start Date *</label>
+                <input id="lvStart" type="date" class="form-input" required value="${todayIso}" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="lvEnd">End Date *</label>
+                <input id="lvEnd" type="date" class="form-input" required value="${todayIso}" />
+              </div>
+              <span id="lvDaysBadge" class="badge badge-blue" style="padding:10px 12px;font-size:0.8rem;">1 day</span>
+            </div>
+            <div class="form-group" style="margin-top:12px;">
+              <label class="form-label" for="lvReason">Reason</label>
+              <textarea id="lvReason" class="form-textarea" style="min-height:60px;" placeholder="Brief reason for leave..."></textarea>
+            </div>
+            <button type="submit" class="btn btn-orange btn-sm" id="submitLeaveBtn">Submit Leave Request</button>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Leave Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th>Admin Note</th><th>Action</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+
+        const updDays = () => {
+          const s = document.getElementById('lvStart').value;
+          const e = document.getElementById('lvEnd').value;
+          const badge = document.getElementById('lvDaysBadge');
+          if (!s || !e) return;
+          const d = Math.round((new Date(e + 'T00:00:00Z') - new Date(s + 'T00:00:00Z')) / 86400000) + 1;
+          badge.textContent = d > 0 ? `${d} day${d === 1 ? '' : 's'}` : 'Invalid range';
+        };
+        document.getElementById('lvStart').addEventListener('change', updDays);
+        document.getElementById('lvEnd').addEventListener('change', updDays);
+
+        document.getElementById('applyLeaveForm').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const btn = document.getElementById('submitLeaveBtn');
+          btn.disabled = true; btn.textContent = 'Submitting...';
+          try {
+            await Ascenso.api('/api/recruiter/hrms/leaves', {
+              method: 'POST',
+              body: {
+                leaveType: document.getElementById('lvType').value,
+                startDate: document.getElementById('lvStart').value,
+                endDate: document.getElementById('lvEnd').value,
+                reason: document.getElementById('lvReason').value,
+              },
+            });
+            Ascenso.showToast('Leave request submitted for Admin approval!', 'success');
+            await loadMyLeaves();
+          } catch (err) {
+            Ascenso.showToast(err.message, 'error');
+            btn.disabled = false; btn.textContent = 'Submit Leave Request';
+          }
+        });
+      } catch (err) {
+        if (err.status === 403) {
+          box.innerHTML = '';
+        } else {
+          box.innerHTML = `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`;
+        }
+      }
+    }
+
+    window.cancelMyLeave = async function (id) {
+      if (!confirm('Cancel this pending leave request?')) return;
+      try {
+        await Ascenso.api(`/api/recruiter/hrms/leaves/${id}`, { method: 'DELETE' });
+        Ascenso.showToast('Leave request cancelled.', 'info');
+        loadMyLeaves();
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    };
 
     function roField(label, val, wide = false, mono = false) {
       return `<div class="cand-field${wide ? ' wide' : ''}">

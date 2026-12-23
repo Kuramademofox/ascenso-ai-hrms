@@ -113,6 +113,16 @@ function sanitizeUser(user) {
     title: user.title,
     phone: user.phone,
     location: user.location,
+    address: user.address || '',
+    city: user.city || '',
+    state: user.state || '',
+    pincode: user.pincode || '',
+    education: user.education || '',
+    professional_experience: user.professional_experience || '',
+    job_titles: user.job_titles || '',
+    visa_status: user.visa_status || '',
+    ssn_last4: user.ssn_last4 || '',
+    ssn_masked: maskSSN(user.ssn_last4 || ''),
     experience_years: user.experience_years,
     skills: user.skills,
     linkedin_url: user.linkedin_url,
@@ -1028,19 +1038,44 @@ async function handleAPI(req, res, url) {
   if (method === 'PUT' && pathname === '/api/candidate/profile') {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const current = await db.prepare('SELECT * FROM users WHERE id = ?').get(session.id);
     const body = await readJSONBody(req);
+    const address = String(body.address ?? current.address ?? '').trim();
+    const city = String(body.city ?? current.city ?? '').trim();
+    const state = String(body.state ?? current.state ?? '').trim();
+    const pincode = String(body.pincode ?? current.pincode ?? '').trim();
+    const education = String(body.education ?? current.education ?? '').trim();
+    const professionalExp = String(body.professional_experience ?? current.professional_experience ?? '').trim();
+    const jobTitles = String(body.job_titles ?? current.job_titles ?? '').trim();
+    const visaStatus = String(body.visa_status ?? current.visa_status ?? '').trim();
+    const derivedLoc = String(body.location ?? '').trim() || [city, state].filter(Boolean).join(', ') || current.location || '';
+
+    let ssnEncrypted = current.ssn_encrypted || '';
+    let ssnLast4 = current.ssn_last4 || '';
+    if (body.clearSsn) {
+      ssnEncrypted = '';
+      ssnLast4 = '';
+    } else if (typeof body.ssn === 'string' && body.ssn.trim()) {
+      ssnEncrypted = encryptField(body.ssn.trim());
+      ssnLast4 = extractSSNLast4(body.ssn.trim());
+    }
+
     await db.prepare(`
       UPDATE users
-      SET full_name = ?, phone = ?, location = ?, title = ?, experience_years = ?, skills = ?, linkedin_url = ?
+      SET full_name = ?, phone = ?, location = ?, title = ?, experience_years = ?, skills = ?, linkedin_url = ?,
+          address = ?, city = ?, state = ?, pincode = ?, education = ?, professional_experience = ?, job_titles = ?,
+          visa_status = ?, ssn_encrypted = ?, ssn_last4 = ?
       WHERE id = ?
     `).run(
-      String(body.full_name || session.full_name).trim(),
-      String(body.phone || '').trim(),
-      String(body.location || '').trim(),
-      String(body.title || '').trim(),
-      Number(body.experience_years) || 0,
-      String(body.skills || '').trim(),
-      String(body.linkedin_url || '').trim(),
+      String(body.full_name || current.full_name).trim(),
+      String(body.phone ?? current.phone ?? '').trim(),
+      derivedLoc,
+      String(body.title ?? current.title ?? '').trim(),
+      Number(body.experience_years ?? current.experience_years) || 0,
+      String(body.skills ?? current.skills ?? '').trim(),
+      String(body.linkedin_url ?? current.linkedin_url ?? '').trim(),
+      address, city, state, pincode, education, professionalExp, jobTitles,
+      visaStatus, ssnEncrypted, ssnLast4,
       session.id
     );
     const updated = await db.prepare('SELECT * FROM users WHERE id = ?').get(session.id);
@@ -1234,6 +1269,37 @@ async function handleAPI(req, res, url) {
         ['ID', 'Employee', 'Email', 'Department', 'Work Date', 'Login (IST)', 'Logout (IST)', 'Total Break (sec)', 'Net Work (sec)', 'Status', 'Notes'],
         ...shifts.map((s) => [s.id, s.employee_name, s.email, s.department, s.work_date, s.login_ist, s.logout_ist, s.total_break_seconds, s.net_work_seconds, s.status, s.notes]),
       ]);
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/hrms/leaves') {
+      const leaves = await db.prepare('SELECT * FROM hrms_leaves ORDER BY CASE WHEN status = \'Pending\' THEN 0 ELSE 1 END, id DESC LIMIT 200').all();
+      return sendJSON(res, 200, { leaves });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/hrms/leaves/export.csv') {
+      const leaves = await db.prepare('SELECT * FROM hrms_leaves ORDER BY id DESC').all();
+      return sendCSV(res, 'ascenso_hrms_leaves.csv', [
+        ['ID', 'Employee', 'Email', 'Leave Type', 'Start Date', 'End Date', 'Days', 'Reason', 'Status', 'Admin Note', 'Reviewed By', 'Reviewed At', 'Requested At'],
+        ...leaves.map((l) => [l.id, l.employee_name, l.email, l.leave_type, l.start_date, l.end_date, l.total_days, l.reason, l.status, l.admin_note, l.reviewed_by_name, l.reviewed_at, l.created_at]),
+      ]);
+    }
+
+    const adminLeaveMatch = pathname.match(/^\/api\/admin\/hrms\/leaves\/(\d+)$/);
+    if (method === 'PATCH' && adminLeaveMatch) {
+      const leaveId = Number(adminLeaveMatch[1]);
+      const target = await db.prepare('SELECT * FROM hrms_leaves WHERE id = ?').get(leaveId);
+      if (!target) return sendJSON(res, 404, { error: 'Leave request not found.' });
+      const body = await readJSONBody(req);
+      const nextStatus = body.status === 'Approved' ? 'Approved' : (body.status === 'Rejected' ? 'Rejected' : null);
+      if (!nextStatus) return sendJSON(res, 400, { error: 'Status must be Approved or Rejected.' });
+      const adminNote = String(body.adminNote || '').trim();
+      const reviewedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      await db.prepare(`
+        UPDATE hrms_leaves
+        SET status = ?, admin_note = ?, reviewed_by_name = ?, reviewed_at = ?
+        WHERE id = ?
+      `).run(nextStatus, adminNote, session.full_name, reviewedAt, leaveId);
+      return sendJSON(res, 200, { ok: true, status: nextStatus });
     }
 
     if (method === 'POST' && pathname === '/api/admin/users') {
@@ -1693,6 +1759,60 @@ async function handleAPI(req, res, url) {
           { sql: "UPDATE attendance_logs SET check_out_ist = ?, status = 'Completed' WHERE notes = ?", args: [ist, `HRMS Shift #${shift.id}`] },
         ]);
         return sendJSON(res, 200, { ok: true, logoutIst: ist, totalBreakSeconds: totalBreak, netWorkSeconds: netWork });
+      }
+
+      if (method === 'GET' && pathname === '/api/recruiter/hrms/leaves') {
+        const leaves = await db.prepare('SELECT * FROM hrms_leaves WHERE user_id = ? ORDER BY id DESC LIMIT 100').all(session.id);
+        const pending = leaves.filter((l) => l.status === 'Pending').length;
+        const approved = leaves.filter((l) => l.status === 'Approved').length;
+        const rejected = leaves.filter((l) => l.status === 'Rejected').length;
+        const approvedDays = leaves.filter((l) => l.status === 'Approved').reduce((acc, l) => acc + Number(l.total_days || 0), 0);
+        return sendJSON(res, 200, { leaves, summary: { pending, approved, rejected, approvedDays } });
+      }
+
+      if (method === 'POST' && pathname === '/api/recruiter/hrms/leaves') {
+        const body = await readJSONBody(req);
+        const allowedTypes = new Set(['Casual Leave', 'Sick Leave', 'Paid Leave', 'Work From Home', 'Emergency Leave', 'Unpaid Leave']);
+        const leaveType = allowedTypes.has(body.leaveType) ? body.leaveType : 'Casual Leave';
+        const startDate = String(body.startDate || '').trim();
+        const endDate = String(body.endDate || startDate).trim();
+        const reason = String(body.reason || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+          return sendJSON(res, 400, { error: 'Valid start and end dates (YYYY-MM-DD) are required.' });
+        }
+        const sd = new Date(startDate + 'T00:00:00Z');
+        const ed = new Date(endDate + 'T00:00:00Z');
+        if (isNaN(sd) || isNaN(ed) || ed < sd) {
+          return sendJSON(res, 400, { error: 'End date must be on or after the start date.' });
+        }
+        const totalDays = Math.round((ed - sd) / 86400000) + 1;
+        const [ins] = await db.batch([
+          {
+            sql: `INSERT INTO hrms_leaves (user_id, employee_name, email, leave_type, start_date, end_date, total_days, reason, status)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending')`,
+            args: [session.id, session.full_name, session.email, leaveType, startDate, endDate, totalDays, reason],
+          },
+          {
+            sql: `INSERT INTO notifications (recipient_role, type, title, message, related_user_id)
+                  VALUES ('admin', 'leave_request', ?, ?, ?)`,
+            args: [
+              `Leave Request: ${session.full_name}`,
+              `${session.full_name} requested ${totalDays} day(s) ${leaveType} (${startDate} to ${endDate}).`,
+              session.id,
+            ],
+          },
+        ]);
+        return sendJSON(res, 201, { id: ins.lastInsertRowid, totalDays, status: 'Pending' });
+      }
+
+      const recLeaveDelMatch = pathname.match(/^\/api\/recruiter\/hrms\/leaves\/(\d+)$/);
+      if (method === 'DELETE' && recLeaveDelMatch) {
+        const leaveId = Number(recLeaveDelMatch[1]);
+        const target = await db.prepare('SELECT id, user_id, status FROM hrms_leaves WHERE id = ?').get(leaveId);
+        if (!target || target.user_id !== session.id) return sendJSON(res, 404, { error: 'Leave request not found.' });
+        if (target.status !== 'Pending') return sendJSON(res, 400, { error: 'Only Pending leave requests can be cancelled.' });
+        await db.prepare('DELETE FROM hrms_leaves WHERE id = ?').run(leaveId);
+        return sendJSON(res, 200, { ok: true });
       }
     }
 
