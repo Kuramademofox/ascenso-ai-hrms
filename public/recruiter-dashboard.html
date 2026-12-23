@@ -477,26 +477,38 @@
           }, 1000);
         }
 
-        document.getElementById('hrmsClockInBtn')?.addEventListener('click', async () => {
-          await Ascenso.api('/api/recruiter/hrms/login', { method: 'POST', body: { department: document.getElementById('hrmsDept').value } });
-          Ascenso.showToast('Shift clocked in (IST)!', 'success');
-          loadAll();
+        document.getElementById('hrmsClockInBtn')?.addEventListener('click', async (ev) => {
+          const b = ev.currentTarget; b.disabled = true; b.textContent = 'Clocking in...';
+          try {
+            await Ascenso.api('/api/recruiter/hrms/login', { method: 'POST', body: { department: document.getElementById('hrmsDept').value } });
+            Ascenso.showToast('Shift clocked in (IST)!', 'success');
+            await loadMyHrms();
+          } catch (err) { Ascenso.showToast(err.message, 'error'); b.disabled = false; b.textContent = 'Clock In (Start Shift)'; }
         });
-        document.getElementById('hrmsStartBreakBtn')?.addEventListener('click', async () => {
-          await Ascenso.api('/api/recruiter/hrms/break-start', { method: 'POST', body: { reason: document.getElementById('hrmsBreakReason').value } });
-          Ascenso.showToast('Break started!', 'info');
-          loadMyHrms();
+        document.getElementById('hrmsStartBreakBtn')?.addEventListener('click', async (ev) => {
+          const b = ev.currentTarget; b.disabled = true; b.textContent = 'Starting...';
+          try {
+            await Ascenso.api('/api/recruiter/hrms/break-start', { method: 'POST', body: { reason: document.getElementById('hrmsBreakReason').value } });
+            Ascenso.showToast('Break started!', 'info');
+            await loadMyHrms();
+          } catch (err) { Ascenso.showToast(err.message, 'error'); b.disabled = false; b.textContent = 'Start Break'; }
         });
-        document.getElementById('hrmsEndBreakBtn')?.addEventListener('click', async () => {
-          await Ascenso.api('/api/recruiter/hrms/break-end', { method: 'POST' });
-          Ascenso.showToast('Break ended — back to work!', 'success');
-          loadMyHrms();
+        document.getElementById('hrmsEndBreakBtn')?.addEventListener('click', async (ev) => {
+          const b = ev.currentTarget; b.disabled = true; b.textContent = 'Resuming...';
+          try {
+            await Ascenso.api('/api/recruiter/hrms/break-end', { method: 'POST' });
+            Ascenso.showToast('Break ended — back to work!', 'success');
+            await loadMyHrms();
+          } catch (err) { Ascenso.showToast(err.message, 'error'); b.disabled = false; b.textContent = 'End Break & Resume Work'; }
         });
-        document.getElementById('hrmsClockOutBtn')?.addEventListener('click', async () => {
+        document.getElementById('hrmsClockOutBtn')?.addEventListener('click', async (ev) => {
           if (!confirm('Clock out and end your current shift?')) return;
-          const r = await Ascenso.api('/api/recruiter/hrms/logout', { method: 'POST' });
-          Ascenso.showToast(`Clocked out! Net work: ${fmtDur(r.netWorkSeconds)}, Break: ${fmtDur(r.totalBreakSeconds)}`, 'success');
-          loadAll();
+          const b = ev.currentTarget; b.disabled = true; b.textContent = 'Clocking out...';
+          try {
+            const r = await Ascenso.api('/api/recruiter/hrms/logout', { method: 'POST' });
+            Ascenso.showToast(`Clocked out! Net work: ${fmtDur(r.netWorkSeconds)}, Break: ${fmtDur(r.totalBreakSeconds)}`, 'success');
+            await loadMyHrms();
+          } catch (err) { Ascenso.showToast(err.message, 'error'); b.disabled = false; b.textContent = 'Clock Out (Logout)'; }
         });
       } catch (err) {
         box.innerHTML = `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`;

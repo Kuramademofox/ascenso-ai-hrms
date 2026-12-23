@@ -140,6 +140,8 @@ async function createSession(userId, userAgent = '', isHttps = false) {
   return { rawToken, cookie };
 }
 
+const heartbeatCache = new Map();
+
 async function getAuthenticatedSession(req) {
   const cookies = parseCookies(req.headers.cookie);
   const rawToken = cookies[SESSION_COOKIE];
@@ -153,11 +155,19 @@ async function getAuthenticatedSession(req) {
   `).get(tokenHash);
   if (!session) return null;
   if (new Date(session.expires_at).getTime() < Date.now()) {
-    await db.prepare("UPDATE auth_audit_logs SET status = 'Logged Out', logout_at = datetime('now'), duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) WHERE session_id = ? AND status = 'Active'").run(session.session_id);
-    await db.prepare('DELETE FROM sessions WHERE id = ?').run(session.session_id);
+    await db.batch([
+      { sql: "UPDATE auth_audit_logs SET status = 'Logged Out', logout_at = datetime('now'), duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) WHERE session_id = ? AND status = 'Active'", args: [session.session_id] },
+      { sql: 'DELETE FROM sessions WHERE id = ?', args: [session.session_id] },
+    ]);
     return null;
   }
-  db.prepare("UPDATE auth_audit_logs SET last_seen_at = datetime('now'), duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) WHERE session_id = ? AND status = 'Active'").run(session.session_id).catch(() => {});
+  // Throttle audit heartbeat to once per 60s per session (avoids redundant remote DB writes)
+  const nowMs = Date.now();
+  const lastHb = heartbeatCache.get(session.session_id) || 0;
+  if (nowMs - lastHb > 60000) {
+    heartbeatCache.set(session.session_id, nowMs);
+    db.prepare("UPDATE auth_audit_logs SET last_seen_at = datetime('now'), duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) WHERE session_id = ? AND status = 'Active'").run(session.session_id).catch(() => {});
+  }
   return session;
 }
 
@@ -1198,42 +1208,43 @@ async function handleAPI(req, res, url) {
       if (method === 'GET' && pathname === '/api/recruiter/hrms/me') {
         if (!hasHrms) return sendJSON(res, 200, { hrmsAccess: false, activeShift: null, activeBreak: null, shifts: [], breaks: [] });
 
-        const activeShift = await db.prepare(`
-          SELECT s.*,
-                 MAX(0, CAST((julianday('now') - julianday(s.login_at)) * 86400 AS INTEGER)) as gross_seconds
-          FROM hrms_shifts s
-          WHERE s.user_id = ? AND s.status IN ('Working', 'On Break')
-          ORDER BY s.id DESC LIMIT 1
-        `).get(session.id);
+        // Fetch active shift + history in ONE single batched Turso HTTP round-trip!
+        const [activeRes, shiftsRes, openBreakRes] = await db.batch([
+          {
+            sql: `SELECT s.*, MAX(0, CAST((julianday('now') - julianday(s.login_at)) * 86400 AS INTEGER)) as gross_seconds
+                  FROM hrms_shifts s
+                  WHERE s.user_id = ? AND s.status IN ('Working', 'On Break')
+                  ORDER BY s.id DESC LIMIT 1`,
+            args: [session.id],
+          },
+          {
+            sql: `SELECT s.*, (SELECT COUNT(*) FROM hrms_breaks b WHERE b.shift_id = s.id) as break_count
+                  FROM hrms_shifts s
+                  WHERE s.user_id = ?
+                  ORDER BY s.id DESC LIMIT 60`,
+            args: [session.id],
+          },
+          {
+            sql: `SELECT b.*, MAX(0, CAST((julianday('now') - julianday(b.break_start_at)) * 86400 AS INTEGER)) as current_seconds
+                  FROM hrms_breaks b
+                  WHERE b.user_id = ?
+                  ORDER BY b.id DESC LIMIT 30`,
+            args: [session.id],
+          },
+        ]);
 
-        let activeBreak = null;
-        let todayBreaks = [];
-        if (activeShift) {
-          activeBreak = await db.prepare(`
-            SELECT b.*,
-                   MAX(0, CAST((julianday('now') - julianday(b.break_start_at)) * 86400 AS INTEGER)) as current_seconds
-            FROM hrms_breaks b
-            WHERE b.shift_id = ? AND (b.break_end_at = '' OR b.break_end_at IS NULL)
-            ORDER BY b.id DESC LIMIT 1
-          `).get(activeShift.id);
-          todayBreaks = await db.prepare('SELECT * FROM hrms_breaks WHERE shift_id = ? ORDER BY id DESC').all(activeShift.id);
-        }
-
-        const shifts = await db.prepare(`
-          SELECT s.*, (SELECT COUNT(*) FROM hrms_breaks b WHERE b.shift_id = s.id) as break_count
-          FROM hrms_shifts s
-          WHERE s.user_id = ?
-          ORDER BY s.id DESC LIMIT 60
-        `).all(session.id);
+        const activeShift = activeRes.rows[0] || null;
+        const todayBreaks = activeShift ? openBreakRes.rows.filter((b) => b.shift_id === activeShift.id) : [];
+        const activeBreak = todayBreaks.find((b) => !b.break_end_at) || null;
 
         return sendJSON(res, 200, {
           hrmsAccess: true,
           istNow: getCurrentISTString(),
           today: getTodayISTDate(),
-          activeShift: activeShift || null,
-          activeBreak: activeBreak || null,
+          activeShift,
+          activeBreak,
           todayBreaks,
-          shifts,
+          shifts: shiftsRes.rows,
         });
       }
 
@@ -1249,76 +1260,82 @@ async function handleAPI(req, res, url) {
         const notes = String(body.notes || '').trim();
         const ist = getCurrentISTString();
         const today = getTodayISTDate();
-        const r = await db.prepare(`
-          INSERT INTO hrms_shifts (user_id, employee_name, email, department, work_date, login_ist, status, notes)
-          VALUES (?, ?, ?, ?, ?, ?, 'Working', ?)
-        `).run(session.id, session.full_name, session.email, dept, today, ist, notes);
-        // Mirror check-in to attendance_logs
-        await db.prepare(`
-          INSERT INTO attendance_logs (employee_name, department, work_date, check_in_ist, status, notes)
-          VALUES (?, ?, ?, ?, 'Present', ?)
-        `).run(session.full_name, dept, today, ist, `HRMS Shift #${r.lastInsertRowid}`);
-        return sendJSON(res, 201, { shiftId: r.lastInsertRowid, loginIst: ist });
+        const [shiftRes] = await db.batch([
+          {
+            sql: `INSERT INTO hrms_shifts (user_id, employee_name, email, department, work_date, login_ist, status, notes)
+                  VALUES (?, ?, ?, ?, ?, ?, 'Working', ?)`,
+            args: [session.id, session.full_name, session.email, dept, today, ist, notes],
+          },
+          {
+            sql: `INSERT INTO attendance_logs (employee_name, department, work_date, check_in_ist, status, notes)
+                  VALUES (?, ?, ?, ?, 'Present', 'HRMS Shift #' || last_insert_rowid())`,
+            args: [session.full_name, dept, today, ist],
+          },
+        ]);
+        return sendJSON(res, 201, { shiftId: shiftRes.lastInsertRowid, loginIst: ist });
       }
 
       if (method === 'POST' && pathname === '/api/recruiter/hrms/break-start') {
-        const shift = await db.prepare("SELECT * FROM hrms_shifts WHERE user_id = ? AND status = 'Working' ORDER BY id DESC LIMIT 1").get(session.id);
+        const shift = await db.prepare("SELECT id FROM hrms_shifts WHERE user_id = ? AND status = 'Working' ORDER BY id DESC LIMIT 1").get(session.id);
         if (!shift) return sendJSON(res, 400, { error: 'No active working shift found. Clock in first or end your current break.' });
         const body = await readJSONBody(req);
         const reason = String(body.reason || 'Short Break').trim();
         const ist = getCurrentISTString();
-        await db.prepare(`
-          INSERT INTO hrms_breaks (shift_id, user_id, break_start_ist, reason)
-          VALUES (?, ?, ?, ?)
-        `).run(shift.id, session.id, ist, reason);
-        await db.prepare("UPDATE hrms_shifts SET status = 'On Break' WHERE id = ?").run(shift.id);
+        await db.batch([
+          { sql: 'INSERT INTO hrms_breaks (shift_id, user_id, break_start_ist, reason) VALUES (?, ?, ?, ?)', args: [shift.id, session.id, ist, reason] },
+          { sql: "UPDATE hrms_shifts SET status = 'On Break' WHERE id = ?", args: [shift.id] },
+        ]);
         return sendJSON(res, 201, { ok: true, breakStartIst: ist });
       }
 
       if (method === 'POST' && pathname === '/api/recruiter/hrms/break-end') {
-        const shift = await db.prepare("SELECT * FROM hrms_shifts WHERE user_id = ? AND status = 'On Break' ORDER BY id DESC LIMIT 1").get(session.id);
+        const shift = await db.prepare("SELECT id FROM hrms_shifts WHERE user_id = ? AND status = 'On Break' ORDER BY id DESC LIMIT 1").get(session.id);
         if (!shift) return sendJSON(res, 400, { error: 'You are not currently on a break.' });
-        const brk = await db.prepare("SELECT * FROM hrms_breaks WHERE shift_id = ? AND (break_end_at = '' OR break_end_at IS NULL) ORDER BY id DESC LIMIT 1").get(shift.id);
         const ist = getCurrentISTString();
-        if (brk) {
-          await db.prepare(`
-            UPDATE hrms_breaks
-            SET break_end_at = datetime('now'),
-                break_end_ist = ?,
-                duration_seconds = MAX(0, CAST((julianday('now') - julianday(break_start_at)) * 86400 AS INTEGER))
-            WHERE id = ?
-          `).run(ist, brk.id);
-        }
-        const totalRow = await db.prepare('SELECT COALESCE(SUM(duration_seconds), 0) as s FROM hrms_breaks WHERE shift_id = ?').get(shift.id);
-        await db.prepare("UPDATE hrms_shifts SET status = 'Working', total_break_seconds = ? WHERE id = ?").run(Number(totalRow.s || 0), shift.id);
-        return sendJSON(res, 200, { ok: true, breakEndIst: ist, totalBreakSeconds: Number(totalRow.s || 0) });
+        const [, totalRes] = await db.batch([
+          {
+            sql: `UPDATE hrms_breaks
+                  SET break_end_at = datetime('now'),
+                      break_end_ist = ?,
+                      duration_seconds = MAX(0, CAST((julianday('now') - julianday(break_start_at)) * 86400 AS INTEGER))
+                  WHERE shift_id = ? AND (break_end_at = '' OR break_end_at IS NULL)`,
+            args: [ist, shift.id],
+          },
+          { sql: 'SELECT COALESCE(SUM(duration_seconds), 0) as s FROM hrms_breaks WHERE shift_id = ?', args: [shift.id] },
+        ]);
+        const totalBreak = Number(totalRes.rows[0]?.s || 0);
+        await db.prepare("UPDATE hrms_shifts SET status = 'Working', total_break_seconds = ? WHERE id = ?").run(totalBreak, shift.id);
+        return sendJSON(res, 200, { ok: true, breakEndIst: ist, totalBreakSeconds: totalBreak });
       }
 
       if (method === 'POST' && pathname === '/api/recruiter/hrms/logout') {
-        const shift = await db.prepare("SELECT * FROM hrms_shifts WHERE user_id = ? AND status IN ('Working', 'On Break') ORDER BY id DESC LIMIT 1").get(session.id);
+        const shift = await db.prepare("SELECT id FROM hrms_shifts WHERE user_id = ? AND status IN ('Working', 'On Break') ORDER BY id DESC LIMIT 1").get(session.id);
         if (!shift) return sendJSON(res, 400, { error: 'No active shift to clock out.' });
         const ist = getCurrentISTString();
-        // Close any active break cleanly first
-        const openBrk = await db.prepare("SELECT id FROM hrms_breaks WHERE shift_id = ? AND (break_end_at = '' OR break_end_at IS NULL)").get(shift.id);
-        if (openBrk) {
-          await db.prepare(`
-            UPDATE hrms_breaks
-            SET break_end_at = datetime('now'),
-                break_end_ist = ?,
-                duration_seconds = MAX(0, CAST((julianday('now') - julianday(break_start_at)) * 86400 AS INTEGER))
-            WHERE id = ?
-          `).run(ist, openBrk.id);
-        }
-        const totalBreak = Number((await db.prepare('SELECT COALESCE(SUM(duration_seconds), 0) as s FROM hrms_breaks WHERE shift_id = ?').get(shift.id)).s || 0);
-        const grossRow = await db.prepare("SELECT MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) as g FROM hrms_shifts WHERE id = ?").get(shift.id);
-        const netWork = Math.max(0, Number(grossRow.g || 0) - totalBreak);
-        await db.prepare(`
-          UPDATE hrms_shifts
-          SET status = 'Logged Out', logout_at = datetime('now'), logout_ist = ?, total_break_seconds = ?, net_work_seconds = ?
-          WHERE id = ?
-        `).run(ist, totalBreak, netWork, shift.id);
-        // Mirror check-out in attendance_logs
-        await db.prepare("UPDATE attendance_logs SET check_out_ist = ?, status = 'Completed' WHERE notes = ?").run(ist, `HRMS Shift #${shift.id}`);
+        // Close open break, compute total break & gross shift seconds in ONE single batched Turso round-trip!
+        const [, totalRes, grossRes] = await db.batch([
+          {
+            sql: `UPDATE hrms_breaks
+                  SET break_end_at = datetime('now'),
+                      break_end_ist = ?,
+                      duration_seconds = MAX(0, CAST((julianday('now') - julianday(break_start_at)) * 86400 AS INTEGER))
+                  WHERE shift_id = ? AND (break_end_at = '' OR break_end_at IS NULL)`,
+            args: [ist, shift.id],
+          },
+          { sql: 'SELECT COALESCE(SUM(duration_seconds), 0) as s FROM hrms_breaks WHERE shift_id = ?', args: [shift.id] },
+          { sql: "SELECT MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) as g FROM hrms_shifts WHERE id = ?", args: [shift.id] },
+        ]);
+        const totalBreak = Number(totalRes.rows[0]?.s || 0);
+        const netWork = Math.max(0, Number(grossRes.rows[0]?.g || 0) - totalBreak);
+        await db.batch([
+          {
+            sql: `UPDATE hrms_shifts
+                  SET status = 'Logged Out', logout_at = datetime('now'), logout_ist = ?, total_break_seconds = ?, net_work_seconds = ?
+                  WHERE id = ?`,
+            args: [ist, totalBreak, netWork, shift.id],
+          },
+          { sql: "UPDATE attendance_logs SET check_out_ist = ?, status = 'Completed' WHERE notes = ?", args: [ist, `HRMS Shift #${shift.id}`] },
+        ]);
         return sendJSON(res, 200, { ok: true, logoutIst: ist, totalBreakSeconds: totalBreak, netWorkSeconds: netWork });
       }
     }
