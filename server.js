@@ -766,12 +766,15 @@ async function handleAPI(req, res, url) {
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     const appId = Number(previewMatch[1]);
     const app = await db.prepare(`
-      SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
-             CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
-             j.department, j.location as job_location,
-             j.experience_label, j.description as job_description, j.responsibilities as job_responsibilities
+      SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+             CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
+             COALESCE(j.department, 'Client / Marketing') as department,
+             COALESCE(j.location, a.current_location, '') as job_location,
+             COALESCE(j.experience_label, '') as experience_label,
+             COALESCE(j.description, '') as job_description,
+             COALESCE(j.responsibilities, '') as job_responsibilities
       FROM applications a
-      JOIN jobs j ON j.id = a.job_id
+      LEFT JOIN jobs j ON j.id = a.job_id
       WHERE a.id = ?
     `).get(appId);
     if (!app) return sendJSON(res, 404, { error: 'Application not found.' });
@@ -858,12 +861,15 @@ async function handleAPI(req, res, url) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     const rows = await db.prepare(`
-      SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
-             CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
-             j.department, j.location as job_location,
-             j.experience_label, j.description as job_description, j.responsibilities as job_responsibilities
+      SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+             CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
+             COALESCE(j.department, 'Client / Marketing') as department,
+             COALESCE(j.location, a.current_location, '') as job_location,
+             COALESCE(j.experience_label, '') as experience_label,
+             COALESCE(j.description, '') as job_description,
+             COALESCE(j.responsibilities, '') as job_responsibilities
       FROM applications a
-      JOIN jobs j ON j.id = a.job_id
+      LEFT JOIN jobs j ON j.id = a.job_id
       WHERE a.user_id = ? OR lower(a.email) = ?
       ORDER BY a.id DESC
     `).all(session.id, session.email.toLowerCase());
@@ -874,12 +880,12 @@ async function handleAPI(req, res, url) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     const rows = await db.prepare(`
-      SELECT i.*, COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
-             CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
+      SELECT i.*, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+             CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
              a.current_company, a.status as application_status
       FROM interviews i
       JOIN applications a ON a.id = i.application_id
-      JOIN jobs j ON j.id = a.job_id
+      LEFT JOIN jobs j ON j.id = a.job_id
       WHERE a.user_id = ? OR lower(a.email) = ?
       ORDER BY i.id DESC
     `).all(session.id, session.email.toLowerCase());
@@ -1140,10 +1146,10 @@ async function handleAPI(req, res, url) {
       const interviews = (await db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'Interview'").get()).c;
       const recent = await db.prepare(`
         SELECT a.id, a.full_name, a.email, a.ats_score, a.status, a.applied_at, a.experience_years,
-               COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
-               CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code
+               COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+               CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code
         FROM applications a
-        JOIN jobs j ON j.id = a.job_id
+        LEFT JOIN jobs j ON j.id = a.job_id
         ORDER BY a.id DESC LIMIT 8
       `).all();
       return sendJSON(res, 200, { openRoles, totalApps, shortlisted, interviews, recent });
@@ -1154,14 +1160,16 @@ async function handleAPI(req, res, url) {
       const jobId = searchParams.get('jobId') || '';
       // Display ONLY candidates added by a recruiter
       let rows = await db.prepare(`
-        SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title) as job_title,
-               CASE WHEN a.custom_role != '' THEN 'CUSTOM' ELSE j.job_code END as job_code,
-               j.department, j.location as job_location,
-               j.description as job_description, j.responsibilities as job_responsibilities,
-               j.experience_label,
+        SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+               CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
+               COALESCE(j.department, 'Client / Marketing') as department,
+               COALESCE(j.location, a.current_location, '') as job_location,
+               COALESCE(j.description, '') as job_description,
+               COALESCE(j.responsibilities, '') as job_responsibilities,
+               COALESCE(j.experience_label, '') as experience_label,
                CASE WHEN a.user_id IS NOT NULL OR EXISTS(SELECT 1 FROM users u WHERE lower(u.email) = lower(a.email)) THEN 1 ELSE 0 END as candidate_registered
         FROM applications a
-        JOIN jobs j ON j.id = a.job_id
+        LEFT JOIN jobs j ON j.id = a.job_id
         WHERE a.added_by_recruiter = 1
         ORDER BY a.id DESC
       `).all();
@@ -1181,17 +1189,11 @@ async function handleAPI(req, res, url) {
         job = await db.prepare('SELECT * FROM jobs WHERE lower(title) = ?').get(roleInput.toLowerCase());
       }
       const isCustomRole = Boolean(roleInput && (!job || job.title.toLowerCase() !== roleInput.toLowerCase()));
-      if (!job) {
-        // Fallback FK link to any existing job posting so schema constraints remain intact
-        job = await db.prepare('SELECT * FROM jobs ORDER BY id ASC LIMIT 1').get();
-      }
-      if (!job) return sendJSON(res, 400, { error: 'At least one job posting must exist in the database.' });
-
       const companyName = String(body.companyName || '').trim();
       const fullName = String(body.fullName || '').trim();
       const email = String(body.email || '').trim().toLowerCase();
       const phone = String(body.phone || '').trim();
-      const location = String(body.location || job.location || '').trim();
+      const location = String(body.location || job?.location || '').trim();
       const experienceYears = Number(body.experienceYears) || 0;
       const noticePeriod = String(body.noticePeriod || '30 Days').trim();
       const expectedCtc = String(body.expectedCtc || '').trim();
@@ -1203,7 +1205,7 @@ async function handleAPI(req, res, url) {
       const status = allowedStatuses.has(body.status) ? body.status : 'Applied';
       const resumeTextInput = String(body.resumeText || '').trim();
 
-      if (!companyName || !fullName || !email || !email.includes('@') || (!roleInput && !body.jobId)) {
+      if (!companyName || !fullName || !email || !email.includes('@') || (!roleInput && !job)) {
         return sendJSON(res, 400, { error: 'Company name, candidate name, role, and valid email are required.' });
       }
 
@@ -1222,7 +1224,7 @@ async function handleAPI(req, res, url) {
         }
       }
 
-      const jdForAts = customJd || (isCustomRole ? roleInput : job.description);
+      const jdForAts = customJd || (job ? job.description : roleInput);
       const atsInput = extractedResumeText || `${fullName} ${companyName} ${roleInput} ${location} ${experienceYears} years experience`;
       const atsResult = analyzeResume(atsInput, jdForAts, experienceYears);
 
@@ -1240,7 +1242,7 @@ async function handleAPI(req, res, url) {
           fullName,
           email,
           hashPassword(tempPassword),
-          roleInput || job.title,
+          roleInput || job?.title || 'Candidate',
           phone || '',
           location,
           experienceYears,
@@ -1261,7 +1263,7 @@ async function handleAPI(req, res, url) {
           ats_score, ats_breakdown_json, status, added_by_recruiter, added_by_user_id, custom_role, custom_jd
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
       `).run(
-        job.id, linkedUserId, fullName, email, phone || '—', experienceYears,
+        job ? job.id : null, linkedUserId, fullName, email, phone || '—', experienceYears,
         companyName, location, noticePeriod, expectedCtc, workMode,
         linkedinUrl, '', uploaded.originalName, uploaded.storedName, extractedResumeText, resumeDataBase64,
         atsResult.totalScore,
@@ -1279,7 +1281,7 @@ async function handleAPI(req, res, url) {
 
       return sendJSON(res, 201, {
         id: result.lastInsertRowid,
-        roleTitle: customRole || job.title,
+        roleTitle: customRole || job?.title || roleInput,
         atsScore: atsResult.totalScore,
         parseMethod,
         linkedToAccount: true,
@@ -1363,12 +1365,12 @@ async function handleAPI(req, res, url) {
     if (method === 'GET' && pathname === '/api/recruiter/export/applications.csv') {
       const rows = await db.prepare(`
         SELECT a.id, a.current_company, a.full_name,
-               COALESCE(NULLIF(a.custom_role, ''), j.title) as title,
+               COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as title,
                a.ats_score, a.current_location,
-               COALESCE(NULLIF(a.custom_jd, ''), j.description) as jd, a.status,
+               COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as jd, a.status,
                a.email, a.phone, a.experience_years, a.notice_period, a.expected_ctc, a.applied_at
         FROM applications a
-        JOIN jobs j ON j.id = a.job_id
+        LEFT JOIN jobs j ON j.id = a.job_id
         WHERE a.added_by_recruiter = 1
         ORDER BY a.id DESC
       `).all();

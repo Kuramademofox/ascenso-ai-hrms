@@ -448,7 +448,8 @@
         const { jobs } = await Ascenso.api('/api/jobs');
         allJobs = jobs;
         const featured = jobs.slice(0, 4);
-        document.getElementById('featuredJobs').innerHTML = featured.map((j) => `
+        document.getElementById('featuredJobs').innerHTML = featured.length
+          ? featured.map((j) => `
           <article class="job-card">
             <div class="job-meta-top">
               <span class="job-dept">${Ascenso.escapeHtml(j.department)}</span>
@@ -462,7 +463,8 @@
               <a href="/careers.html?job=${j.id}" class="btn btn-orange btn-sm">Apply Now</a>
             </div>
           </article>
-        `).join('');
+        `).join('')
+          : `<div class="card" style="grid-column:1 / -1;text-align:center;color:var(--text-secondary);padding:34px;">No open positions posted yet. Admins can publish new roles anytime in the <a href="/admin-login.html" style="color:var(--blue-700);font-weight:700;">Admin Console</a>.</div>`;
 
         const datalist = document.getElementById('openRoleOptions');
         datalist.innerHTML = jobs.map((j) => `<option value="${Ascenso.escapeHtml(j.title)}">${Ascenso.escapeHtml(j.location)} (${Ascenso.escapeHtml(j.job_code)})</option>`).join('');
