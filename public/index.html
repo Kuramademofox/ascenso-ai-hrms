@@ -335,8 +335,9 @@
             <textarea id="resumeText" class="form-textarea" placeholder="Paste your resume summary, experience, and skills here..."></textarea>
           </div>
           <div class="form-group">
-            <label class="form-label" for="roleSelect">2. Select Open Role</label>
-            <select id="roleSelect" class="form-select"></select>
+            <label class="form-label" for="roleInput">2. Enter or Select Role (JD auto-fills below)</label>
+            <input id="roleInput" list="openRoleOptions" class="form-input" placeholder="Type any role (e.g., Java Developer, Digital Marketing) or pick a suggestion..." autocomplete="off" />
+            <datalist id="openRoleOptions"></datalist>
           </div>
           <div class="form-group">
             <label class="form-label" for="jdText">Job Description</label>
@@ -449,18 +450,26 @@
           </article>
         `).join('');
 
-        const select = document.getElementById('roleSelect');
-        select.innerHTML = jobs.map((j) => `<option value="${j.id}">${Ascenso.escapeHtml(j.title)} — ${Ascenso.escapeHtml(j.location)}</option>`).join('');
-        if (jobs[0]) document.getElementById('jdText').value = jobs[0].description;
+        const datalist = document.getElementById('openRoleOptions');
+        datalist.innerHTML = jobs.map((j) => `<option value="${Ascenso.escapeHtml(j.title)}">${Ascenso.escapeHtml(j.location)} (${Ascenso.escapeHtml(j.job_code)})</option>`).join('');
+        if (jobs[0]) {
+          document.getElementById('roleInput').value = jobs[0].title;
+          document.getElementById('jdText').value = jobs[0].description;
+        }
       } catch (err) {
         Ascenso.showToast('Failed to load live portal data', 'error');
       }
     }
 
-    document.getElementById('roleSelect').addEventListener('change', (e) => {
-      const job = allJobs.find((j) => String(j.id) === e.target.value);
-      if (job) document.getElementById('jdText').value = job.description;
-    });
+    function autoFillLandingJd() {
+      const val = document.getElementById('roleInput').value.trim();
+      if (!val) return;
+      const exact = allJobs.find((j) => j.title.toLowerCase() === val.toLowerCase());
+      document.getElementById('jdText').value = exact ? exact.description : Ascenso.generateJdForRole(val);
+    }
+
+    document.getElementById('roleInput').addEventListener('change', autoFillLandingJd);
+    document.getElementById('roleInput').addEventListener('blur', autoFillLandingJd);
 
     let uploadedAtsFile = null;
 

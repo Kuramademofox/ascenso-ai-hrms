@@ -147,6 +147,33 @@ window.Ascenso = (function () {
     }
   }
 
+  function generateJdForRole(roleTitle) {
+    const t = String(roleTitle || '').trim();
+    if (!t) return '';
+    const lower = t.toLowerCase();
+    const skillProfiles = [
+      { match: /react|frontend|front-end|ui engineer/, skills: 'React, TypeScript, JavaScript, Next.js, Tailwind CSS, HTML, CSS, REST APIs, state management, responsive UI, automated testing, Jest, Playwright, Git, performance optimization' },
+      { match: /node|backend|back-end|express/, skills: 'Node.js, TypeScript, JavaScript, REST APIs, GraphQL, PostgreSQL, SQL, Redis, microservices, AWS, Docker, CI/CD, security, automated testing, architecture' },
+      { match: /full[\s-]?stack|mern|mean/, skills: 'React, Node.js, TypeScript, JavaScript, HTML, CSS, REST APIs, SQL, PostgreSQL, state management, Docker, Git, CI/CD, automated testing, architecture' },
+      { match: /java|spring/, skills: 'Java, Spring Boot, microservices, REST APIs, SQL, PostgreSQL, Docker, Kubernetes, CI/CD, AWS, automated testing, Git, architecture, performance' },
+      { match: /python|django|flask|fastapi/, skills: 'Python, FastAPI, Django, REST APIs, SQL, PostgreSQL, Docker, AWS, CI/CD, automated testing, Git, security, performance' },
+      { match: /ml|machine learning|nlp|ai|data scientist/, skills: 'Python, PyTorch, Transformers, NLP, machine learning, FastAPI, vector search, MLOps, SQL, analytics, AWS, Docker, communication' },
+      { match: /data analyst|analytics|bi\b|power bi|tableau/, skills: 'SQL, Python, analytics, dashboards, Excel, reporting, data quality, stakeholder management, communication, agile' },
+      { match: /salesforce|crm/, skills: 'Salesforce, Apex, Lightning Web Components, CRM, REST APIs, SQL, automation, analytics, stakeholder management, agile, communication' },
+      { match: /devops|sre|cloud|infra/, skills: 'AWS, Docker, Kubernetes, Terraform, CI/CD, Linux, security, monitoring, networking, Python, Git, architecture, performance' },
+      { match: /qa|test|sdet|automation/, skills: 'automated testing, Playwright, Cypress, Selenium, Jest, API testing, CI/CD, SQL, Git, performance, agile, communication' },
+      { match: /design|ux|ui\/ux|product designer/, skills: 'Figma, design systems, usability, user research, wireframing, prototypes, accessibility, HTML, CSS, stakeholder management, communication' },
+      { match: /recruit|talent|hr\b|human resource|people/, skills: 'recruitment, sourcing, onboarding, HRMS, attendance, analytics, stakeholder management, communication, agile, reporting' },
+      { match: /marketing|seo|growth|digital/, skills: 'digital marketing, campaign management, SEO, content strategy, analytics, CRM, stakeholder management, social media, reporting, communication' },
+      { match: /product manager|pm\b|project manager|scrum/, skills: 'product strategy, agile, stakeholder management, analytics, user research, roadmapping, communication, SQL, execution, reporting' },
+    ];
+    const hit = skillProfiles.find((p) => p.match.test(lower));
+    const skillsLine = hit
+      ? hit.skills
+      : `${t}, problem solving, technical architecture, stakeholder management, analytics, communication, agile, Git, SQL, quality assurance`;
+    return `We are seeking an experienced ${t} with 3+ years of hands-on experience in ${skillsLine}.\n\nKey Responsibilities:\n- Design, deliver, and optimize core initiatives for the ${t} role.\n- Collaborate cross-functionally with engineering, product, and business stakeholders.\n- Maintain high quality standards, clear documentation, and measurable KPIs.`;
+  }
+
   return {
     LOGO_SVG,
     api,
@@ -158,5 +185,6 @@ window.Ascenso = (function () {
     wirePasswordToggles,
     readFileAsBase64,
     requireAuth,
+    generateJdForRole,
   };
 })();

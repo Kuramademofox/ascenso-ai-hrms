@@ -405,6 +405,19 @@
       `, true);
 
       let acFile = null;
+      const acRoleEl = document.getElementById('acRole');
+      const acJdEl = document.getElementById('acJd');
+      let acJdManuallyEdited = false;
+      acJdEl.addEventListener('input', () => { acJdManuallyEdited = acJdEl.value.trim().length > 0; });
+      function autoFillRecJd() {
+        const val = acRoleEl.value.trim();
+        if (!val || acJdManuallyEdited) return;
+        const matched = allJobs.find((j) => j.title.toLowerCase() === val.toLowerCase());
+        acJdEl.value = matched ? matched.description : Ascenso.generateJdForRole(val);
+      }
+      acRoleEl.addEventListener('change', autoFillRecJd);
+      acRoleEl.addEventListener('blur', autoFillRecJd);
+
       document.getElementById('acResume').addEventListener('change', (e) => {
         acFile = e.target.files[0] || null;
         document.getElementById('acResumeName').textContent = acFile ? acFile.name : 'No file chosen';

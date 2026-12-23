@@ -183,8 +183,13 @@
       <div class="security-grid">
         <form class="card" id="dashAtsForm">
           <div class="form-group">
-            <label class="form-label" for="dashRoleSelect">Select Open Role</label>
-            <select id="dashRoleSelect" class="form-select"></select>
+            <label class="form-label" for="dashRoleInput">Enter or Select Role (JD auto-fills)</label>
+            <input id="dashRoleInput" list="dashRoleOptions" class="form-input" placeholder="Type any role or pick an open role..." autocomplete="off" />
+            <datalist id="dashRoleOptions"></datalist>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="dashJdText">Job Description (auto-filled, editable)</label>
+            <textarea id="dashJdText" class="form-textarea" style="min-height:92px;" placeholder="JD fills automatically when you enter or select a role..."></textarea>
           </div>
           <div class="form-group">
             <label class="form-label" for="dashAtsFile">Upload Resume (PDF, DOCX, TXT, or Scanned Image)</label>
@@ -321,9 +326,13 @@
 
       jobsCache = jobs;
       appsCache = applications;
-      document.getElementById('dashRoleSelect').innerHTML = jobs
-        .map((j) => `<option value="${j.id}">${Ascenso.escapeHtml(j.title)} (${Ascenso.escapeHtml(j.job_code)})</option>`)
+      document.getElementById('dashRoleOptions').innerHTML = jobs
+        .map((j) => `<option value="${Ascenso.escapeHtml(j.title)}">${Ascenso.escapeHtml(j.job_code)}</option>`)
         .join('');
+      if (jobs[0] && !document.getElementById('dashRoleInput').value) {
+        document.getElementById('dashRoleInput').value = jobs[0].title;
+        document.getElementById('dashJdText').value = jobs[0].description;
+      }
 
       document.getElementById('kpiApplied').textContent = applications.length;
       document.getElementById('kpiShortlisted').textContent = applications.filter((a) => a.status === 'Shortlisted').length;
@@ -576,14 +585,25 @@
       }
     });
 
+    function autoFillDashJd() {
+      const val = document.getElementById('dashRoleInput').value.trim();
+      if (!val) return;
+      const exact = jobsCache.find((j) => j.title.toLowerCase() === val.toLowerCase());
+      document.getElementById('dashJdText').value = exact ? exact.description : Ascenso.generateJdForRole(val);
+    }
+    document.getElementById('dashRoleInput').addEventListener('change', autoFillDashJd);
+    document.getElementById('dashRoleInput').addEventListener('blur', autoFillDashJd);
+
     document.getElementById('dashAtsForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const job = jobsCache.find((j) => String(j.id) === document.getElementById('dashRoleSelect').value);
-      if (!job) return;
+      const roleTitle = document.getElementById('dashRoleInput').value.trim() || 'Custom Role';
+      const exact = jobsCache.find((j) => j.title.toLowerCase() === roleTitle.toLowerCase());
+      const jdVal = document.getElementById('dashJdText').value.trim() || (exact ? exact.description : Ascenso.generateJdForRole(roleTitle));
+      document.getElementById('dashJdText').value = jdVal;
       try {
         const body = {
           resumeText: document.getElementById('dashResumeText').value,
-          jobDescription: job.description,
+          jobDescription: jdVal,
         };
         if (dashUploadedFile) {
           body.fileName = dashUploadedFile.name;
@@ -592,7 +612,7 @@
         const result = await Ascenso.api('/api/ats/analyze', { method: 'POST', body });
         document.getElementById('dashAtsResult').innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-            <div><h3 style="color:var(--navy-900);">${Ascenso.escapeHtml(job.title)}</h3><p style="font-size:0.78rem;color:var(--text-muted);">${Ascenso.escapeHtml(job.job_code)} &bull; Parsed: ${Ascenso.escapeHtml(result.parseMethod)} (${result.extractedChars} chars)</p></div>
+            <div><h3 style="color:var(--navy-900);">${Ascenso.escapeHtml(roleTitle)}</h3><p style="font-size:0.78rem;color:var(--text-muted);">${exact ? Ascenso.escapeHtml(exact.job_code) : 'CUSTOM'} &bull; Parsed: ${Ascenso.escapeHtml(result.parseMethod)} (${result.extractedChars} chars)</p></div>
             <div style="font-size:2rem;font-weight:800;color:${result.totalScore >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${result.totalScore}<span style="font-size:0.9rem;color:var(--text-muted);">/100</span></div>
           </div>
           <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px;text-align:center;">
