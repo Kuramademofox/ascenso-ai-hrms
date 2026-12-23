@@ -370,7 +370,7 @@
           `;
           return;
         }
-        document.getElementById('hrmsIstSubtitle').textContent = `Live Bengaluru Time: ${data.istNow} (${data.today}) — Login, Breaks & Logout recorded to database.`;
+        document.getElementById('hrmsIstSubtitle').textContent = `Live IST Time: ${data.istNow} (${data.today}) — Login, Breaks & Logout recorded to database.`;
 
         const sh = data.activeShift;
         const brk = data.activeBreak;
@@ -614,7 +614,7 @@
               <input id="acRole" list="roleSuggestions" class="form-input" required placeholder="e.g., Java Full-Stack Developer" autocomplete="off" />
               <datalist id="roleSuggestions">${roleSuggestions}</datalist>
             </div>
-            <div class="form-group"><label class="form-label" for="acLoc">Location *</label><input id="acLoc" class="form-input" required placeholder="Bengaluru (Hybrid)" /></div>
+            <div class="form-group"><label class="form-label" for="acLoc">Location *</label><input id="acLoc" class="form-input" required placeholder="Hyderabad (Hybrid)" /></div>
           </div>
           <div class="form-row">
             <div class="form-group"><label class="form-label" for="acExp">Experience (Years)</label><input id="acExp" type="number" step="0.5" min="0" class="form-input" value="3" /></div>
@@ -754,7 +754,7 @@
           <div class="form-group"><label class="form-label">Round Name</label><input id="schRound" class="form-input" required value="Technical Architecture Round" /></div>
           <div class="form-group"><label class="form-label">Date &amp; Time (IST)</label><input id="schTime" class="form-input" required placeholder="2026-12-28 03:30 PM IST" /></div>
           <div class="form-row">
-            <div class="form-group"><label class="form-label">Mode</label><select id="schMode" class="form-select"><option>Google Meet</option><option>Zoom</option><option>In-Person (Bengaluru)</option></select></div>
+            <div class="form-group"><label class="form-label">Mode</label><select id="schMode" class="form-select"><option>Google Meet</option><option>Zoom</option><option>In-Person (Hyderabad)</option></select></div>
             <div class="form-group"><label class="form-label">Interviewer(s)</label><input id="schPanel" class="form-input" required value="${Ascenso.escapeHtml(authState.user.full_name)}" /></div>
           </div>
           <div class="form-group"><label class="form-label">Meeting Link</label><input id="schLink" type="url" class="form-input" placeholder="https://meet.google.com/..." /></div>
@@ -801,7 +801,7 @@
     function renderAttendance(attData) {
       if (attData) {
         allAttendance = attData.logs;
-        document.getElementById('istSubtitle').textContent = `Current Bengaluru Server Time: ${attData.istNow} (${attData.today})`;
+        document.getElementById('istSubtitle').textContent = `Current IST Server Time: ${attData.istNow} (${attData.today})`;
       }
       const q = (document.getElementById('attSearchInput')?.value || '').trim().toLowerCase();
       const rows = q ? allAttendance.filter((l) => `${l.employee_name} ${l.department} ${l.work_date} ${l.status}`.toLowerCase().includes(q)) : allAttendance;
@@ -829,7 +829,7 @@
             <div class="form-group"><label class="form-label">Department</label><input id="attDept" class="form-input" required value="Talent Acquisition" /></div>
             <div class="form-group"><label class="form-label">Status</label><select id="attStatus" class="form-select"><option>Present</option><option>Late</option><option>Remote</option></select></div>
           </div>
-          <div class="form-group"><label class="form-label">Notes</label><input id="attNotes" class="form-input" placeholder="Bengaluru HQ / Remote" /></div>
+          <div class="form-group"><label class="form-label">Notes</label><input id="attNotes" class="form-input" placeholder="Lingampalli HQ / Remote" /></div>
           <button type="submit" class="btn btn-orange btn-block">Clock In Now (IST)</button>
         </form>
       `);
