@@ -104,6 +104,11 @@
           <a href="/api/recruiter/export/applications.csv" class="btn btn-outline-dark btn-sm">Export Applications CSV</a>
         </div>
 
+        <div class="card" style="margin-bottom:20px;padding:14px 18px;background:linear-gradient(135deg,#eef2ff 0%,#fdf2f8 100%);border:1.5px solid rgba(124,58,237,0.22);">
+          <input type="search" id="recOverviewSearch" class="form-input" placeholder="🔍 Search across candidates, roles, companies, attendance logs..." />
+          <div id="recOverviewResults" style="display:none;margin-top:12px;gap:8px;"></div>
+        </div>
+
         <div class="kpi-grid">
           <div class="kpi-card"><div class="kpi-label">Open Roles</div><div class="kpi-val" id="ovOpenRoles">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Total Applications</div><div class="kpi-val blue" id="ovTotalApps">0</div></div>
@@ -179,6 +184,10 @@
           </div>
         </div>
 
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;">
+          <input type="search" id="attSearchInput" class="form-input" placeholder="Search attendance logs by employee, department, date, or status..." />
+        </div>
+
         <div class="table-wrap">
           <table>
             <thead>
@@ -197,6 +206,10 @@
             <p>Compare candidates ranked by server-side ATS compatibility score for any open role.</p>
           </div>
           <select id="bulkJobSelect" class="form-select" style="width:auto;min-width:260px;"></select>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;">
+          <input type="search" id="bulkAtsSearch" class="form-input" placeholder="Search ranked candidates by name, company, role, or status..." />
         </div>
 
         <div class="table-wrap">
@@ -253,6 +266,7 @@
     let authState = null;
     let allApps = [];
     let allJobs = [];
+    let allAttendance = [];
 
     function switchView(name) {
       document.querySelectorAll('.side-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
@@ -582,9 +596,30 @@
       });
     };
 
+    function renderRecOverviewSearch() {
+      const q = (document.getElementById('recOverviewSearch')?.value || '').trim().toLowerCase();
+      const box = document.getElementById('recOverviewResults');
+      if (!box) return;
+      if (!q) { box.style.display = 'none'; return; }
+      const cHits = allApps.filter((a) => `${a.full_name} ${a.email} ${a.current_company || ''} ${a.job_title} ${a.current_location || ''}`.toLowerCase().includes(q)).slice(0, 6);
+      const aHits = allAttendance.filter((l) => `${l.employee_name} ${l.department} ${l.status}`.toLowerCase().includes(q)).slice(0, 4);
+      const items = [
+        ...cHits.map((a) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#fff;border-radius:8px;border:1px solid var(--border);"><span style="font-size:0.84rem;"><span class="badge badge-blue" style="margin-right:6px;">Candidate</span><strong>${Ascenso.escapeHtml(a.full_name)}</strong> — ${Ascenso.escapeHtml(a.current_company || '')} | ${Ascenso.escapeHtml(a.job_title)} (ATS ${a.ats_score}/100)</span><button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('applications');document.getElementById('appSearchInput').value='${Ascenso.escapeHtml(a.full_name)}';recPage=1;renderAppsTable();">Open</button></div>`),
+        ...aHits.map((l) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#fff;border-radius:8px;border:1px solid var(--border);"><span style="font-size:0.84rem;"><span class="badge badge-green" style="margin-right:6px;">IST Log</span><strong>${Ascenso.escapeHtml(l.employee_name)}</strong> (${Ascenso.escapeHtml(l.department)}) — ${Ascenso.escapeHtml(l.status)}</span><button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('attendance')">Open</button></div>`),
+      ];
+      box.style.display = 'grid';
+      box.innerHTML = items.length ? items.join('') : '<div style="font-size:0.84rem;color:var(--text-muted);padding:4px;">No matching candidates or attendance logs found.</div>';
+    }
+    document.getElementById('recOverviewSearch').addEventListener('input', renderRecOverviewSearch);
+
     function renderAttendance(attData) {
-      document.getElementById('istSubtitle').textContent = `Current Bengaluru Server Time: ${attData.istNow} (${attData.today})`;
-      document.getElementById('attendanceBody').innerHTML = attData.logs.map((l) => `
+      if (attData) {
+        allAttendance = attData.logs;
+        document.getElementById('istSubtitle').textContent = `Current Bengaluru Server Time: ${attData.istNow} (${attData.today})`;
+      }
+      const q = (document.getElementById('attSearchInput')?.value || '').trim().toLowerCase();
+      const rows = q ? allAttendance.filter((l) => `${l.employee_name} ${l.department} ${l.work_date} ${l.status}`.toLowerCase().includes(q)) : allAttendance;
+      document.getElementById('attendanceBody').innerHTML = rows.length ? rows.map((l) => `
         <tr>
           <td><strong>${Ascenso.escapeHtml(l.employee_name)}</strong></td>
           <td>${Ascenso.escapeHtml(l.department)}</td>
@@ -596,8 +631,9 @@
             ${!l.check_out_ist ? `<button class="btn btn-outline-dark btn-sm" onclick="clockOut(${l.id})">Clock Out</button>` : 'Done'}
           </td>
         </tr>
-      `).join('');
+      `).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">No matching attendance records found.</td></tr>';
     }
+    document.getElementById('attSearchInput').addEventListener('input', () => renderAttendance());
 
     document.getElementById('clockInBtn').addEventListener('click', () => {
       openModal('Record Employee Check-In (IST)', `
@@ -638,16 +674,19 @@
       const sel = document.getElementById('bulkJobSelect');
       sel.innerHTML = `<option value="All">All Open Roles</option>` + allJobs.map((j) => `<option value="${j.id}">${Ascenso.escapeHtml(j.title)}</option>`).join('');
       sel.onchange = renderBulkAts;
+      document.getElementById('bulkAtsSearch').addEventListener('input', renderBulkAts);
       renderBulkAts();
     }
 
     function renderBulkAts() {
       const jid = document.getElementById('bulkJobSelect').value;
-      const filtered = (jid === 'All' ? allApps : allApps.filter((a) => String(a.job_id) === jid))
+      const q = (document.getElementById('bulkAtsSearch')?.value || '').trim().toLowerCase();
+      let filtered = (jid === 'All' ? allApps : allApps.filter((a) => String(a.job_id) === jid))
         .slice()
         .sort((a, b) => b.ats_score - a.ats_score);
+      if (q) filtered = filtered.filter((a) => `${a.full_name} ${a.current_company || ''} ${a.job_title} ${a.status}`.toLowerCase().includes(q));
       if (!filtered.length) {
-        document.getElementById('bulkAtsBody').innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:26px;">No candidates have applied for this role yet.</td></tr>';
+        document.getElementById('bulkAtsBody').innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:26px;">No matching candidates found.</td></tr>';
         return;
       }
       document.getElementById('bulkAtsBody').innerHTML = filtered.map((a, i) => `

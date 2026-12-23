@@ -138,6 +138,9 @@
           <p>Upcoming and past interview rounds scheduled by the ASCENSO AI recruiting team (IST).</p>
         </div>
       </div>
+      <div class="card" style="margin-bottom:14px;padding:12px 16px;">
+        <input type="search" id="interviewSearchInput" class="form-input" placeholder="Search interviews by job title, round, interviewer, or mode..." />
+      </div>
       <div id="interviewsList" style="display:grid;gap:14px;"></div>
     </section>
 
@@ -292,6 +295,7 @@
     let authState = null;
     let jobsCache = [];
     let appsCache = [];
+    let interviewsCache = [];
     let dashUploadedFile = null;
 
     const pModal = document.getElementById('previewModal');
@@ -357,12 +361,18 @@
       document.getElementById('kpiRejected').textContent = applications.filter((a) => a.status === 'Rejected').length;
 
       renderCandidateApps();
+      interviewsCache = interviews;
+      renderCandidateInterviews();
+    }
 
+    function renderCandidateInterviews() {
+      const q = (document.getElementById('interviewSearchInput')?.value || '').trim().toLowerCase();
+      const rows = q ? interviewsCache.filter((i) => `${i.job_title} ${i.job_code} ${i.round_name} ${i.interviewer} ${i.meeting_mode}`.toLowerCase().includes(q)) : interviewsCache;
       const intEl = document.getElementById('interviewsList');
-      if (!interviews.length) {
-        intEl.innerHTML = '<div class="card" style="color:var(--text-muted);">No interviews scheduled yet.</div>';
+      if (!rows.length) {
+        intEl.innerHTML = '<div class="card" style="color:var(--text-muted);">No matching interviews found.</div>';
       } else {
-        intEl.innerHTML = interviews.map((i) => `
+        intEl.innerHTML = rows.map((i) => `
           <div class="card" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;">
             <div>
               <span class="badge badge-orange" style="margin-bottom:8px;">${Ascenso.escapeHtml(i.round_name)}</span>
@@ -376,6 +386,7 @@
         `).join('');
       }
     }
+    document.getElementById('interviewSearchInput').addEventListener('input', renderCandidateInterviews);
 
     let candPage = 1;
     const CAND_PAGE_SIZE = 15;
