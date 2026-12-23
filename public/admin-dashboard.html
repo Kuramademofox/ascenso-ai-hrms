@@ -388,6 +388,11 @@
           Ascenso.showToast('Job posted by Admin!', 'success');
           loadAll();
         } catch (err) {
+          if (err.status === 401) {
+            Ascenso.showToast('Session expired — redirecting to Admin Login...', 'error');
+            setTimeout(() => { location.href = '/admin-login.html'; }, 1000);
+            return;
+          }
           Ascenso.showToast(err.message, 'error');
         }
       });
@@ -435,6 +440,11 @@
           Ascenso.showToast('User account created!', 'success');
           loadAll();
         } catch (err) {
+          if (err.status === 401) {
+            Ascenso.showToast('Session expired — redirecting to Admin Login...', 'error');
+            setTimeout(() => { location.href = '/admin-login.html'; }, 1000);
+            return;
+          }
           Ascenso.showToast(err.message, 'error');
         }
       });
