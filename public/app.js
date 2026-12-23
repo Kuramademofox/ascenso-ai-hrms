@@ -179,6 +179,34 @@ window.Ascenso = (function () {
     return `We are seeking an experienced ${t} with 3+ years of hands-on experience in ${skillsLine}.\n\nKey Responsibilities:\n- Design, deliver, and optimize core initiatives for the ${t} role.\n- Collaborate cross-functionally with engineering, product, and business stakeholders.\n- Maintain high quality standards, clear documentation, and measurable KPIs.`;
   }
 
+  async function copyText(text, label = 'Value') {
+    const value = String(text ?? '');
+    if (!value || value === '—') {
+      showToast(`No ${label.toLowerCase()} to copy.`, 'info');
+      return false;
+    }
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(`Copied ${label}!`, 'success');
+      return true;
+    } catch {
+      showToast('Copy failed — please copy manually.', 'error');
+      return false;
+    }
+  }
+
   return {
     LOGO_SVG,
     api,
@@ -191,5 +219,6 @@ window.Ascenso = (function () {
     readFileAsBase64,
     requireAuth,
     generateJdForRole,
+    copyText,
   };
 })();

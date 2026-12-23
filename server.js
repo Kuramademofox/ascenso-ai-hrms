@@ -17,6 +17,10 @@ const {
   verifyTOTP,
   buildOtpAuthURI,
   parseCookies,
+  encryptField,
+  decryptField,
+  extractSSNLast4,
+  maskSSN,
 } = require('./lib/auth');
 const { analyzeResume } = require('./lib/ats');
 const { extractTextFromBuffer, extractTextFromFile } = require('./lib/resumeParser');
@@ -1312,6 +1316,193 @@ async function handleAPI(req, res, url) {
       await db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
       return sendJSON(res, 200, { ok: true });
     }
+
+    // ---------- ADMIN CANDIDATE PROFILES & RECRUITER ASSIGNMENT ----------
+    if (method === 'GET' && pathname === '/api/admin/candidates') {
+      const [candRes, recRes] = await db.batch([
+        {
+          sql: `SELECT u.id, u.full_name, u.email, u.phone, u.location, u.address, u.city, u.state, u.pincode,
+                       u.education, u.professional_experience, u.job_titles, u.visa_status,
+                       u.ssn_encrypted, u.ssn_last4, u.assigned_recruiter_id, u.assigned_at, u.created_at,
+                       rec.full_name as assigned_recruiter_name, rec.email as assigned_recruiter_email,
+                       (SELECT COUNT(*) FROM applications a WHERE a.user_id = u.id OR lower(a.email) = lower(u.email)) as application_count
+                FROM users u
+                LEFT JOIN users rec ON rec.id = u.assigned_recruiter_id
+                WHERE u.role = 'candidate'
+                ORDER BY u.id DESC`,
+        },
+        {
+          sql: `SELECT id, full_name, email, role, title
+                FROM users
+                WHERE role IN ('recruiter', 'co_admin', 'admin') AND approval_status = 'Approved'
+                ORDER BY CASE WHEN role = 'recruiter' THEN 0 ELSE 1 END, full_name ASC`,
+        },
+      ]);
+      const candidates = candRes.rows.map((c) => {
+        const ssnPlain = c.ssn_encrypted ? decryptField(c.ssn_encrypted) : '';
+        const last4 = c.ssn_last4 || extractSSNLast4(ssnPlain);
+        return {
+          id: c.id,
+          full_name: c.full_name,
+          email: c.email,
+          phone: c.phone || '',
+          location: c.location || '',
+          address: c.address || '',
+          city: c.city || '',
+          state: c.state || '',
+          pincode: c.pincode || '',
+          education: c.education || '',
+          professional_experience: c.professional_experience || '',
+          job_titles: c.job_titles || '',
+          visa_status: c.visa_status || '',
+          ssn: ssnPlain,
+          ssn_masked: maskSSN(last4),
+          ssn_last4: last4,
+          assigned_recruiter_id: c.assigned_recruiter_id || null,
+          assigned_recruiter_name: c.assigned_recruiter_name || '',
+          assigned_recruiter_email: c.assigned_recruiter_email || '',
+          assigned_at: c.assigned_at || '',
+          application_count: Number(c.application_count || 0),
+          created_at: c.created_at,
+        };
+      });
+      return sendJSON(res, 200, { candidates, recruiters: recRes.rows });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/candidates') {
+      const body = await readJSONBody(req);
+      const fullName = String(body.fullName || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!fullName || !email || !email.includes('@')) {
+        return sendJSON(res, 400, { error: 'Full name and valid email are required.' });
+      }
+      if (await db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email)) {
+        return sendJSON(res, 409, { error: 'An account with this email already exists.' });
+      }
+      const phone = String(body.phone || '').trim();
+      const address = String(body.address || '').trim();
+      const city = String(body.city || '').trim();
+      const state = String(body.state || '').trim();
+      const pincode = String(body.pincode || '').trim();
+      const education = String(body.education || '').trim();
+      const professionalExp = String(body.professionalExperience || '').trim();
+      const jobTitles = String(body.jobTitles || '').trim();
+      const visaStatus = String(body.visaStatus || '').trim();
+      const ssnRaw = String(body.ssn || '').trim();
+      const ssnEncrypted = ssnRaw ? encryptField(ssnRaw) : '';
+      const ssnLast4 = ssnRaw ? extractSSNLast4(ssnRaw) : '';
+      const locationStr = [city, state].filter(Boolean).join(', ');
+      const assignedRecruiterId = body.assignedRecruiterId ? Number(body.assignedRecruiterId) : null;
+      const assignedAt = assignedRecruiterId ? new Date().toISOString().replace('T', ' ').slice(0, 19) : '';
+      const providedPass = String(body.password || '').trim();
+      const tempPassword = providedPass.length >= 8 ? providedPass : `Asc@${randomToken(4)}`;
+      if (providedPass && providedPass.length < 8) {
+        return sendJSON(res, 400, { error: 'Password must be at least 8 characters.' });
+      }
+      const r = await db.prepare(`
+        INSERT INTO users (
+          full_name, email, password_hash, role, approval_status, hrms_access, title,
+          phone, location, address, city, state, pincode,
+          education, professional_experience, job_titles, visa_status,
+          ssn_encrypted, ssn_last4, assigned_recruiter_id, assigned_at
+        )
+        VALUES (?, ?, ?, 'candidate', 'Approved', 0, 'Candidate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        fullName, email, hashPassword(tempPassword),
+        phone, locationStr, address, city, state, pincode,
+        education, professionalExp, jobTitles, visaStatus,
+        ssnEncrypted, ssnLast4, assignedRecruiterId, assignedAt
+      );
+      return sendJSON(res, 201, {
+        id: r.lastInsertRowid,
+        tempPassword: providedPass.length >= 8 ? '' : tempPassword,
+      });
+    }
+
+    const adminCandAssignMatch = pathname.match(/^\/api\/admin\/candidates\/(\d+)\/assign$/);
+    if (method === 'PATCH' && adminCandAssignMatch) {
+      const targetId = Number(adminCandAssignMatch[1]);
+      const target = await db.prepare("SELECT id FROM users WHERE id = ? AND role = 'candidate'").get(targetId);
+      if (!target) return sendJSON(res, 404, { error: 'Candidate not found.' });
+      const body = await readJSONBody(req);
+      const nextRecId = body.assignedRecruiterId ? Number(body.assignedRecruiterId) : null;
+      if (nextRecId) {
+        const rec = await db.prepare("SELECT id, full_name FROM users WHERE id = ? AND role IN ('recruiter', 'co_admin', 'admin')").get(nextRecId);
+        if (!rec) return sendJSON(res, 400, { error: 'Selected recruiter not found.' });
+      }
+      const assignedAt = nextRecId ? new Date().toISOString().replace('T', ' ').slice(0, 19) : '';
+      await db.prepare('UPDATE users SET assigned_recruiter_id = ?, assigned_at = ? WHERE id = ?').run(nextRecId, assignedAt, targetId);
+      return sendJSON(res, 200, { ok: true, assignedRecruiterId: nextRecId, assignedAt });
+    }
+
+    const adminCandMatch = pathname.match(/^\/api\/admin\/candidates\/(\d+)$/);
+    if (method === 'PATCH' && adminCandMatch) {
+      const targetId = Number(adminCandMatch[1]);
+      const target = await db.prepare("SELECT * FROM users WHERE id = ? AND role = 'candidate'").get(targetId);
+      if (!target) return sendJSON(res, 404, { error: 'Candidate not found.' });
+      const body = await readJSONBody(req);
+      const fullName = String(body.fullName ?? target.full_name).trim();
+      const email = String(body.email ?? target.email).trim().toLowerCase();
+      if (!fullName || !email || !email.includes('@')) {
+        return sendJSON(res, 400, { error: 'Valid full name and email are required.' });
+      }
+      if (email !== target.email.toLowerCase()) {
+        const dup = await db.prepare('SELECT id FROM users WHERE lower(email) = ? AND id != ?').get(email, targetId);
+        if (dup) return sendJSON(res, 409, { error: 'Another user already uses that email.' });
+      }
+      const phone = String(body.phone ?? target.phone ?? '').trim();
+      const address = String(body.address ?? target.address ?? '').trim();
+      const city = String(body.city ?? target.city ?? '').trim();
+      const state = String(body.state ?? target.state ?? '').trim();
+      const pincode = String(body.pincode ?? target.pincode ?? '').trim();
+      const education = String(body.education ?? target.education ?? '').trim();
+      const professionalExp = String(body.professionalExperience ?? target.professional_experience ?? '').trim();
+      const jobTitles = String(body.jobTitles ?? target.job_titles ?? '').trim();
+      const visaStatus = String(body.visaStatus ?? target.visa_status ?? '').trim();
+      const locationStr = [city, state].filter(Boolean).join(', ') || target.location || '';
+
+      let ssnEncrypted = target.ssn_encrypted || '';
+      let ssnLast4 = target.ssn_last4 || '';
+      if (body.clearSsn) {
+        ssnEncrypted = '';
+        ssnLast4 = '';
+      } else if (typeof body.ssn === 'string' && body.ssn.trim()) {
+        ssnEncrypted = encryptField(body.ssn.trim());
+        ssnLast4 = extractSSNLast4(body.ssn.trim());
+      }
+
+      let assignedRecruiterId = target.assigned_recruiter_id || null;
+      let assignedAt = target.assigned_at || '';
+      if (Object.prototype.hasOwnProperty.call(body, 'assignedRecruiterId')) {
+        const nextRecId = body.assignedRecruiterId ? Number(body.assignedRecruiterId) : null;
+        if (nextRecId !== assignedRecruiterId) {
+          assignedRecruiterId = nextRecId;
+          assignedAt = nextRecId ? new Date().toISOString().replace('T', ' ').slice(0, 19) : '';
+        }
+      }
+
+      await db.prepare(`
+        UPDATE users
+        SET full_name = ?, email = ?, phone = ?, location = ?,
+            address = ?, city = ?, state = ?, pincode = ?,
+            education = ?, professional_experience = ?, job_titles = ?, visa_status = ?,
+            ssn_encrypted = ?, ssn_last4 = ?, assigned_recruiter_id = ?, assigned_at = ?
+        WHERE id = ?
+      `).run(
+        fullName, email, phone, locationStr,
+        address, city, state, pincode,
+        education, professionalExp, jobTitles, visaStatus,
+        ssnEncrypted, ssnLast4, assignedRecruiterId, assignedAt,
+        targetId
+      );
+      return sendJSON(res, 200, { ok: true });
+    }
+
+    if (method === 'DELETE' && adminCandMatch) {
+      const targetId = Number(adminCandMatch[1]);
+      await db.prepare("DELETE FROM users WHERE id = ? AND role = 'candidate'").run(targetId);
+      return sendJSON(res, 200, { ok: true });
+    }
   }
 
   // ---------- RECRUITER GUARD ----------
@@ -1319,6 +1510,53 @@ async function handleAPI(req, res, url) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     if (session.role !== 'recruiter' && session.role !== 'admin' && session.role !== 'co_admin') return sendJSON(res, 403, { error: 'Recruiter access required.' });
+
+    // ---------- RECRUITER ASSIGNED CANDIDATES (STRICT READ-ONLY) ----------
+    if (pathname === '/api/recruiter/assigned-candidates' || pathname.startsWith('/api/recruiter/assigned-candidates/')) {
+      if (method !== 'GET') {
+        return sendJSON(res, 403, { error: 'Read-only: Only Admin can edit candidate details or assignments.' });
+      }
+      const isElevated = session.role === 'admin' || session.role === 'co_admin';
+      const rows = isElevated
+        ? await db.prepare(`
+            SELECT u.id, u.full_name, u.email, u.phone, u.address, u.city, u.state, u.pincode,
+                   u.education, u.professional_experience, u.job_titles, u.visa_status,
+                   u.ssn_last4, u.assigned_at, rec.full_name as assigned_recruiter_name
+            FROM users u
+            LEFT JOIN users rec ON rec.id = u.assigned_recruiter_id
+            WHERE u.role = 'candidate' AND u.assigned_recruiter_id IS NOT NULL
+            ORDER BY u.assigned_at DESC, u.id DESC
+          `).all()
+        : await db.prepare(`
+            SELECT u.id, u.full_name, u.email, u.phone, u.address, u.city, u.state, u.pincode,
+                   u.education, u.professional_experience, u.job_titles, u.visa_status,
+                   u.ssn_last4, u.assigned_at, rec.full_name as assigned_recruiter_name
+            FROM users u
+            LEFT JOIN users rec ON rec.id = u.assigned_recruiter_id
+            WHERE u.role = 'candidate' AND u.assigned_recruiter_id = ?
+            ORDER BY u.assigned_at DESC, u.id DESC
+          `).all(session.id);
+
+      // NEVER return raw/decrypted SSN to recruiters — masked last 4 only
+      const candidates = rows.map((c) => ({
+        id: c.id,
+        full_name: c.full_name,
+        email: c.email,
+        phone: c.phone || '',
+        address: c.address || '',
+        city: c.city || '',
+        state: c.state || '',
+        pincode: c.pincode || '',
+        education: c.education || '',
+        professional_experience: c.professional_experience || '',
+        job_titles: c.job_titles || '',
+        visa_status: c.visa_status || '',
+        ssn_masked: maskSSN(c.ssn_last4),
+        assigned_at: c.assigned_at || '',
+        assigned_recruiter_name: c.assigned_recruiter_name || '',
+      }));
+      return sendJSON(res, 200, { candidates, readOnly: true });
+    }
 
     // ---------- RECRUITER HRMS (REQUIRES ADMIN-GRANTED hrms_access) ----------
     if (pathname.startsWith('/api/recruiter/hrms/')) {

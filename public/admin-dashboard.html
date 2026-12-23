@@ -50,6 +50,39 @@
     .tab-view.active { display: block; }
     .security-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
 
+    .cand-card {
+      background: #fff; border: 1.5px solid rgba(79,70,229,0.14); border-radius: var(--radius-md);
+      padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow-sm);
+    }
+    .cand-card-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #eef2ff;
+    }
+    .cand-fields-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 10px;
+    }
+    .cand-field {
+      background: linear-gradient(135deg, #f8fafc 0%, #f5f3ff 100%);
+      border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 11px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .cand-field.wide { grid-column: 1 / -1; }
+    .cand-field-top {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    }
+    .cand-field-label {
+      font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--indigo-700, #4338ca);
+    }
+    .cand-field-val {
+      font-size: 0.84rem; color: var(--text-primary); word-break: break-word; white-space: pre-wrap; line-height: 1.45;
+    }
+    .copy-mini-btn {
+      background: #fff; border: 1px solid #cbd5e1; color: var(--indigo-950);
+      font-size: 0.66rem; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+      cursor: pointer; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .copy-mini-btn:hover { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+
     @media (max-width: 960px) {
       .admin-shell { grid-template-columns: 1fr; }
       .sidebar { position: relative; height: auto; }
@@ -74,6 +107,7 @@
         </button>
         <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
         <button type="button" class="side-btn" data-view="users">Manage Users</button>
+        <button type="button" class="side-btn" data-view="candidates">Candidate Profiles</button>
         <button type="button" class="side-btn" data-view="submissions">Recruiter Submissions</button>
         <button type="button" class="side-btn" data-view="hrms">HRMS Reports</button>
         <button type="button" class="side-btn" data-view="activity">Sessions &amp; Activity</button>
@@ -215,6 +249,28 @@
         </div>
       </section>
 
+      <!-- CANDIDATE PROFILES (ADMIN FULL ACCESS + COPY EVERY FIELD + ASSIGN TO RECRUITER) -->
+      <section class="tab-view" id="view-candidates">
+        <div class="page-head">
+          <div>
+            <h1>Candidate Profiles &amp; Assignments</h1>
+            <p>Manage full candidate details (address, education, experience, job titles, encrypted SSN, visa). Assign to recruiters — recruiters view read-only.</p>
+          </div>
+          <button type="button" class="btn btn-orange" id="newCandidateBtn">+ Add Candidate</button>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="search" id="adminCandSearch" class="form-input" style="flex:1;min-width:240px;" placeholder="Search by name, email, city, state, pincode, job titles, visa, education, or recruiter..." />
+          <select id="adminCandRecFilter" class="form-select" style="width:auto;min-width:200px;">
+            <option value="All">All Recruiters</option>
+            <option value="Unassigned">Unassigned Only</option>
+          </select>
+          <span id="adminCandCount" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);"></span>
+        </div>
+
+        <div id="adminCandidatesList"></div>
+      </section>
+
       <!-- RECRUITER SUBMISSIONS (ALL CANDIDATES SUBMITTED BY RECRUITERS) -->
       <section class="tab-view" id="view-submissions">
         <div class="page-head">
@@ -352,6 +408,9 @@
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     let authState = null;
     let usersCache = [];
+    let candidatesCache = [];
+    let recruitersCache = [];
+    let revealedSsnIds = new Set();
     let jobsCache = [];
     let approvalsCache = [];
     let activityCache = { activeSessions: [], auditLogs: [] };
@@ -395,7 +454,8 @@
     const modal = document.getElementById('modalBackdrop');
     document.getElementById('modalClose').addEventListener('click', () => modal.classList.remove('open'));
     modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
-    function openModal(title, html) {
+    function openModal(title, html, wide = false) {
+      document.querySelector('#modalBackdrop .modal-card').style.width = wide ? 'min(100%, 760px)' : 'min(100%, 540px)';
       document.getElementById('modalTitle').textContent = title;
       document.getElementById('modalBody').innerHTML = html;
       modal.classList.add('open');
@@ -407,7 +467,7 @@
       document.getElementById('adminName').textContent = authState.user.full_name;
       document.getElementById('adminTitle').textContent = authState.user.title || 'Administrator';
 
-      const [overview, jobsData, usersData, reqData, notifData, activityData, hrmsData, subData] = await Promise.all([
+      const [overview, jobsData, usersData, reqData, notifData, activityData, hrmsData, subData, candData] = await Promise.all([
         Ascenso.api('/api/admin/overview'),
         Ascenso.api('/api/admin/jobs'),
         Ascenso.api('/api/admin/users'),
@@ -416,6 +476,7 @@
         Ascenso.api('/api/admin/activity'),
         Ascenso.api('/api/admin/hrms/shifts'),
         Ascenso.api('/api/admin/submissions'),
+        Ascenso.api('/api/admin/candidates'),
       ]);
 
       usersCache = usersData.users;
@@ -424,6 +485,16 @@
       activityCache = activityData;
       hrmsCache = hrmsData;
       submissionsCache = subData.submissions || [];
+      candidatesCache = candData.candidates || [];
+      recruitersCache = candData.recruiters || [];
+
+      const rfEl = document.getElementById('adminCandRecFilter');
+      if (rfEl) {
+        const prev = rfEl.value || 'All';
+        rfEl.innerHTML = `<option value="All">All Recruiters</option><option value="Unassigned">Unassigned Only</option>` +
+          recruitersCache.map((r) => `<option value="${r.id}">${Ascenso.escapeHtml(r.full_name)} (${Ascenso.escapeHtml(r.role === 'co_admin' ? 'Co-Admin' : r.role)})</option>`).join('');
+        rfEl.value = [...rfEl.options].some((o) => o.value === prev) ? prev : 'All';
+      }
 
       document.getElementById('ovOpenJobs').textContent = overview.openRoles;
       document.getElementById('ovPending').textContent = overview.pendingRecruiters;
@@ -433,6 +504,7 @@
       renderActivityPanel(activityData);
       renderAdminHrmsTable();
       renderAdminSubmissionsTable();
+      renderAdminCandidates();
       renderAdminGlobalSearch();
 
       const badge = document.getElementById('pendingBadge');
@@ -528,11 +600,13 @@
       if (!q) { box.style.display = 'none'; clr.style.display = 'none'; return; }
       clr.style.display = 'inline-flex';
       const userHits = usersCache.filter((u) => `${u.full_name} ${u.email} ${u.role} ${u.title || ''}`.toLowerCase().includes(q)).slice(0, 5);
+      const candHits = candidatesCache.filter((c) => `${c.full_name} ${c.email} ${c.city} ${c.state} ${c.job_titles} ${c.visa_status} ${c.assigned_recruiter_name}`.toLowerCase().includes(q)).slice(0, 5);
       const jobHits = jobsCache.filter((j) => `${j.job_code} ${j.title} ${j.department} ${j.location}`.toLowerCase().includes(q)).slice(0, 5);
       const appHits = approvalsCache.filter((r) => `${r.full_name} ${r.email}`.toLowerCase().includes(q)).slice(0, 3);
       const sessHits = (activityCache.auditLogs || []).filter((l) => `${l.full_name} ${l.email} ${l.status}`.toLowerCase().includes(q)).slice(0, 4);
 
       const items = [
+        ...candHits.map((c) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#fff;border-radius:8px;border:1px solid var(--border);"><span style="font-size:0.84rem;"><span class="badge badge-blue" style="margin-right:6px;">Candidate</span><strong>${Ascenso.escapeHtml(c.full_name)}</strong> (${Ascenso.escapeHtml(c.email)}) ${c.visa_status ? '• ' + Ascenso.escapeHtml(c.visa_status) : ''}</span><button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('candidates');document.getElementById('adminCandSearch').value='${Ascenso.escapeHtml(c.email)}';renderAdminCandidates();">Open</button></div>`),
         ...userHits.map((u) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#fff;border-radius:8px;border:1px solid var(--border);"><span style="font-size:0.84rem;"><span class="badge badge-blue" style="margin-right:6px;">User</span><strong>${Ascenso.escapeHtml(u.full_name)}</strong> (${Ascenso.escapeHtml(u.email)}) — ${Ascenso.escapeHtml(u.role)}</span><button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('users');document.getElementById('adminUserSearch').value='${Ascenso.escapeHtml(u.email)}';renderAdminUsersTable();">Open</button></div>`),
         ...jobHits.map((j) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#fff;border-radius:8px;border:1px solid var(--border);"><span style="font-size:0.84rem;"><span class="badge badge-orange" style="margin-right:6px;">Job</span><strong>${Ascenso.escapeHtml(j.title)}</strong> (${Ascenso.escapeHtml(j.job_code)}) — ${Ascenso.escapeHtml(j.location)}</span><button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('jobs');document.getElementById('adminJobSearch').value='${Ascenso.escapeHtml(j.job_code)}';renderAdminJobsTable();">Open</button></div>`),
         ...appHits.map((r) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#fff;border-radius:8px;border:1px solid var(--border);"><span style="font-size:0.84rem;"><span class="badge badge-amber" style="margin-right:6px;">Approval</span><strong>${Ascenso.escapeHtml(r.full_name)}</strong> (${Ascenso.escapeHtml(r.approval_status)})</span><button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('approvals')">Review</button></div>`),
@@ -589,6 +663,251 @@
       Ascenso.showToast(enable ? 'HRMS access granted!' : 'HRMS access revoked!', enable ? 'success' : 'info');
       loadAll();
     };
+
+    function candFieldBox(id, key, label, val, wide = false) {
+      const display = val ? Ascenso.escapeHtml(val) : '<span style="color:var(--text-muted);">—</span>';
+      return `<div class="cand-field${wide ? ' wide' : ''}">
+        <div class="cand-field-top">
+          <span class="cand-field-label">${Ascenso.escapeHtml(label)}</span>
+          <button type="button" class="copy-mini-btn" onclick="copyCandField(${id}, '${key}', '${Ascenso.escapeHtml(label)}')">Copy</button>
+        </div>
+        <div class="cand-field-val">${display}</div>
+      </div>`;
+    }
+
+    function renderAdminCandidates() {
+      const q = (document.getElementById('adminCandSearch')?.value || '').trim().toLowerCase();
+      const rf = document.getElementById('adminCandRecFilter')?.value || 'All';
+      let rows = candidatesCache.slice();
+      if (rf === 'Unassigned') rows = rows.filter((c) => !c.assigned_recruiter_id);
+      else if (rf !== 'All') rows = rows.filter((c) => String(c.assigned_recruiter_id) === rf);
+      if (q) {
+        rows = rows.filter((c) =>
+          `${c.full_name} ${c.email} ${c.phone} ${c.address} ${c.city} ${c.state} ${c.pincode} ${c.education} ${c.professional_experience} ${c.job_titles} ${c.visa_status} ${c.assigned_recruiter_name}`.toLowerCase().includes(q)
+        );
+      }
+      const countEl = document.getElementById('adminCandCount');
+      if (countEl) countEl.textContent = `${rows.length} of ${candidatesCache.length} candidate${candidatesCache.length === 1 ? '' : 's'}`;
+      const listEl = document.getElementById('adminCandidatesList');
+      if (!listEl) return;
+      if (!rows.length) {
+        listEl.innerHTML = '<div class="card" style="text-align:center;color:var(--text-muted);padding:34px;">No matching candidate profiles. Click <strong>+ Add Candidate</strong> to create one.</div>';
+        return;
+      }
+      const recOpts = (selectedId) =>
+        `<option value="">— Unassigned —</option>` +
+        recruitersCache.map((r) => `<option value="${r.id}" ${Number(selectedId) === Number(r.id) ? 'selected' : ''}>${Ascenso.escapeHtml(r.full_name)} (${Ascenso.escapeHtml(r.role === 'co_admin' ? 'Co-Admin' : r.role)})</option>`).join('');
+
+      listEl.innerHTML = rows.map((c) => {
+        const isRev = revealedSsnIds.has(c.id);
+        const ssnDisplay = c.ssn ? (isRev ? c.ssn : (c.ssn_masked || '***-**-****')) : '';
+        return `
+        <article class="cand-card">
+          <div class="cand-card-head">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3 style="margin:0;color:var(--indigo-950);font-size:1.05rem;">${Ascenso.escapeHtml(c.full_name)}</h3>
+                <button type="button" class="copy-mini-btn" onclick="copyCandField(${c.id}, 'full_name', 'Name')">Copy</button>
+                ${c.visa_status ? `<span class="badge badge-blue">${Ascenso.escapeHtml(c.visa_status)}</span>` : ''}
+                ${c.assigned_recruiter_name
+                  ? `<span class="badge badge-green">Assigned: ${Ascenso.escapeHtml(c.assigned_recruiter_name)}</span>`
+                  : '<span class="badge badge-amber">Unassigned</span>'}
+              </div>
+              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;">Added ${Ascenso.formatDate(c.created_at)} &bull; ${c.application_count || 0} application(s)</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <select class="form-select" style="width:auto;min-width:170px;padding:6px 10px;font-size:0.78rem;" aria-label="Assign Recruiter" onchange="assignCandidateRecruiter(${c.id}, this.value)">${recOpts(c.assigned_recruiter_id)}</select>
+              <button type="button" class="btn btn-outline-dark btn-sm" onclick="copyAllCandidate(${c.id})">Copy All</button>
+              <button type="button" class="btn btn-blue btn-sm" onclick="openCandidateModal(${c.id})">Edit</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteCandidate(${c.id})">Delete</button>
+            </div>
+          </div>
+          <div class="cand-fields-grid">
+            ${candFieldBox(c.id, 'email', 'Email', c.email)}
+            ${candFieldBox(c.id, 'phone', 'Phone', c.phone)}
+            ${candFieldBox(c.id, 'visa_status', 'Visa Status', c.visa_status)}
+            <div class="cand-field">
+              <div class="cand-field-top">
+                <span class="cand-field-label">SSN (Encrypted)</span>
+                <div style="display:flex;gap:4px;">
+                  ${c.ssn ? `<button type="button" class="copy-mini-btn" onclick="toggleRevealSsn(${c.id})">${isRev ? 'Hide' : 'Show'}</button>` : ''}
+                  <button type="button" class="copy-mini-btn" onclick="copyCandField(${c.id}, 'ssn', 'SSN')">Copy</button>
+                </div>
+              </div>
+              <div class="cand-field-val" style="font-family:monospace;">${ssnDisplay ? Ascenso.escapeHtml(ssnDisplay) : '<span style="color:var(--text-muted);font-family:inherit;">—</span>'}</div>
+            </div>
+            ${candFieldBox(c.id, 'address', 'Address', c.address, true)}
+            ${candFieldBox(c.id, 'city', 'City', c.city)}
+            ${candFieldBox(c.id, 'state', 'State', c.state)}
+            ${candFieldBox(c.id, 'pincode', 'Pincode / ZIP', c.pincode)}
+            ${candFieldBox(c.id, 'assigned_recruiter_name', 'Assigned Recruiter', c.assigned_recruiter_name || 'Unassigned')}
+            ${candFieldBox(c.id, 'job_titles', 'Job Titles', c.job_titles, true)}
+            ${candFieldBox(c.id, 'education', 'Education', c.education, true)}
+            ${candFieldBox(c.id, 'professional_experience', 'Professional Experience', c.professional_experience, true)}
+          </div>
+        </article>`;
+      }).join('');
+    }
+    document.getElementById('adminCandSearch').addEventListener('input', renderAdminCandidates);
+    document.getElementById('adminCandRecFilter').addEventListener('change', renderAdminCandidates);
+
+    window.toggleRevealSsn = function (id) {
+      if (revealedSsnIds.has(id)) revealedSsnIds.delete(id);
+      else revealedSsnIds.add(id);
+      renderAdminCandidates();
+    };
+
+    window.copyCandField = function (id, key, label) {
+      const c = candidatesCache.find((x) => x.id === id);
+      if (!c) return;
+      Ascenso.copyText(c[key] || '', label);
+    };
+
+    window.copyAllCandidate = function (id) {
+      const c = candidatesCache.find((x) => x.id === id);
+      if (!c) return;
+      const text = [
+        `Candidate Name: ${c.full_name}`,
+        `Email: ${c.email}`,
+        `Phone: ${c.phone || '—'}`,
+        `Address: ${c.address || '—'}`,
+        `City: ${c.city || '—'}`,
+        `State: ${c.state || '—'}`,
+        `Pincode: ${c.pincode || '—'}`,
+        `Education: ${c.education || '—'}`,
+        `Professional Experience: ${c.professional_experience || '—'}`,
+        `Job Titles: ${c.job_titles || '—'}`,
+        `SSN: ${c.ssn || '—'}`,
+        `Visa Status: ${c.visa_status || '—'}`,
+        `Assigned Recruiter: ${c.assigned_recruiter_name || 'Unassigned'}`,
+      ].join('\n');
+      Ascenso.copyText(text, `all details for ${c.full_name}`);
+    };
+
+    window.assignCandidateRecruiter = async function (candId, recruiterId) {
+      try {
+        await Ascenso.api(`/api/admin/candidates/${candId}/assign`, {
+          method: 'PATCH',
+          body: { assignedRecruiterId: recruiterId ? Number(recruiterId) : null },
+        });
+        Ascenso.showToast(recruiterId ? 'Candidate assigned to recruiter!' : 'Candidate unassigned.', 'success');
+        loadAll();
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+        loadAll();
+      }
+    };
+
+    window.deleteCandidate = async function (id) {
+      if (!confirm('Delete this candidate profile permanently?')) return;
+      try {
+        await Ascenso.api(`/api/admin/candidates/${id}`, { method: 'DELETE' });
+        Ascenso.showToast('Candidate deleted', 'info');
+        loadAll();
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    };
+
+    window.openCandidateModal = function (id = null) {
+      const c = id ? candidatesCache.find((x) => x.id === id) : null;
+      const recOptions = `<option value="">— Unassigned —</option>` +
+        recruitersCache.map((r) => `<option value="${r.id}" ${c && Number(c.assigned_recruiter_id) === Number(r.id) ? 'selected' : ''}>${Ascenso.escapeHtml(r.full_name)} (${Ascenso.escapeHtml(r.role === 'co_admin' ? 'Co-Admin' : r.role)})</option>`).join('');
+
+      openModal(c ? `Edit Candidate — ${c.full_name}` : 'Add Candidate Profile (Admin Only)', `
+        <form id="candForm">
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="cfName">Full Name *</label><input id="cfName" class="form-input" required value="${Ascenso.escapeHtml(c?.full_name || '')}" /></div>
+            <div class="form-group"><label class="form-label" for="cfEmail">Email *</label><input id="cfEmail" type="email" class="form-input" required value="${Ascenso.escapeHtml(c?.email || '')}" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="cfPhone">Phone / Mobile</label><input id="cfPhone" class="form-input" value="${Ascenso.escapeHtml(c?.phone || '')}" /></div>
+            <div class="form-group"><label class="form-label" for="cfAssign">Assign to Recruiter</label><select id="cfAssign" class="form-select">${recOptions}</select></div>
+          </div>
+          <div class="form-group"><label class="form-label" for="cfAddress">Street Address</label><input id="cfAddress" class="form-input" value="${Ascenso.escapeHtml(c?.address || '')}" placeholder="Door No, Street, Area" /></div>
+          <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;">
+            <div class="form-group"><label class="form-label" for="cfCity">City</label><input id="cfCity" class="form-input" value="${Ascenso.escapeHtml(c?.city || '')}" /></div>
+            <div class="form-group"><label class="form-label" for="cfState">State</label><input id="cfState" class="form-input" value="${Ascenso.escapeHtml(c?.state || '')}" /></div>
+            <div class="form-group"><label class="form-label" for="cfPin">Pincode / ZIP</label><input id="cfPin" class="form-input" value="${Ascenso.escapeHtml(c?.pincode || '')}" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="cfVisa">Visa Status</label>
+              <input id="cfVisa" class="form-input" list="visaOptions" value="${Ascenso.escapeHtml(c?.visa_status || '')}" placeholder="e.g., H-1B, OPT, GC, US Citizen" />
+              <datalist id="visaOptions">
+                <option value="US Citizen"></option>
+                <option value="Green Card (GC)"></option>
+                <option value="H-1B"></option>
+                <option value="OPT"></option>
+                <option value="STEM OPT"></option>
+                <option value="CPT"></option>
+                <option value="H4-EAD"></option>
+                <option value="L-1"></option>
+                <option value="TN"></option>
+                <option value="Indian Citizen"></option>
+              </datalist>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="cfSsn">SSN ${c && c.ssn_last4 ? `(saved: ${Ascenso.escapeHtml(c.ssn_masked)})` : '(AES-256 Encrypted)'}</label>
+              <input id="cfSsn" class="form-input" autocomplete="off" placeholder="${c && c.ssn_last4 ? 'Leave blank to keep saved SSN' : 'XXX-XX-XXXX'}" />
+              ${c && c.ssn_last4 ? `<label style="display:flex;align-items:center;gap:6px;font-size:0.74rem;color:#b42318;margin-top:4px;cursor:pointer;"><input type="checkbox" id="cfClearSsn" /> Clear saved SSN</label>` : ''}
+            </div>
+          </div>
+          <div class="form-group"><label class="form-label" for="cfTitles">Job Titles</label><input id="cfTitles" class="form-input" value="${Ascenso.escapeHtml(c?.job_titles || '')}" placeholder="e.g., EHS Manager, Safety Coordinator" /></div>
+          <div class="form-group"><label class="form-label" for="cfEdu">Education</label><textarea id="cfEdu" class="form-textarea" rows="2" placeholder="Degree, University, Year">${Ascenso.escapeHtml(c?.education || '')}</textarea></div>
+          <div class="form-group"><label class="form-label" for="cfExp">Professional Experience</label><textarea id="cfExp" class="form-textarea" rows="3" placeholder="Companies, years, key roles & highlights...">${Ascenso.escapeHtml(c?.professional_experience || '')}</textarea></div>
+          ${!c ? '<div class="form-group"><label class="form-label" for="cfPass">Portal Password (optional — auto-generated if left blank)</label><input id="cfPass" type="password" class="form-input" minlength="8" placeholder="Min 8 characters" /></div>' : ''}
+          <button type="submit" class="btn btn-orange btn-block">${c ? 'Save Candidate Details' : 'Create Candidate Profile'}</button>
+        </form>
+      `, true);
+
+      document.getElementById('candForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+          fullName: document.getElementById('cfName').value,
+          email: document.getElementById('cfEmail').value,
+          phone: document.getElementById('cfPhone').value,
+          assignedRecruiterId: document.getElementById('cfAssign').value ? Number(document.getElementById('cfAssign').value) : null,
+          address: document.getElementById('cfAddress').value,
+          city: document.getElementById('cfCity').value,
+          state: document.getElementById('cfState').value,
+          pincode: document.getElementById('cfPin').value,
+          visaStatus: document.getElementById('cfVisa').value,
+          ssn: document.getElementById('cfSsn').value,
+          jobTitles: document.getElementById('cfTitles').value,
+          education: document.getElementById('cfEdu').value,
+          professionalExperience: document.getElementById('cfExp').value,
+        };
+        if (c && document.getElementById('cfClearSsn')?.checked) payload.clearSsn = true;
+        if (!c) payload.password = document.getElementById('cfPass').value;
+        try {
+          if (c) {
+            await Ascenso.api(`/api/admin/candidates/${c.id}`, { method: 'PATCH', body: payload });
+            modal.classList.remove('open');
+            Ascenso.showToast('Candidate profile updated!', 'success');
+          } else {
+            const res = await Ascenso.api('/api/admin/candidates', { method: 'POST', body: payload });
+            modal.classList.remove('open');
+            if (res.tempPassword) {
+              openModal('Candidate Account Created', `
+                <div class="alert alert-success show">
+                  Candidate <strong>${Ascenso.escapeHtml(payload.fullName)}</strong> created!<br/>
+                  Portal login: <strong>${Ascenso.escapeHtml(payload.email)}</strong><br/>
+                  Temporary password: <code id="tmpCandPw">${Ascenso.escapeHtml(res.tempPassword)}</code>
+                  <button type="button" class="copy-mini-btn" style="margin-left:8px;" onclick="Ascenso.copyText('${Ascenso.escapeHtml(res.tempPassword)}', 'Password')">Copy</button>
+                </div>
+              `);
+            } else {
+              Ascenso.showToast('Candidate profile created!', 'success');
+            }
+          }
+          loadAll();
+        } catch (err) {
+          Ascenso.showToast(err.message, 'error');
+        }
+      });
+    };
+    document.getElementById('newCandidateBtn').addEventListener('click', () => openCandidateModal(null));
 
     function renderAdminSubmissionsTable() {
       const q = (document.getElementById('adminSubSearch')?.value || '').trim().toLowerCase();

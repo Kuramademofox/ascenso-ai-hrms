@@ -60,6 +60,30 @@
     .recent-item:last-child { border-bottom: none; }
     .security-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
 
+    .cand-card {
+      background: #fff; border: 1.5px solid rgba(79,70,229,0.14); border-radius: var(--radius-md);
+      padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow-sm);
+    }
+    .cand-card-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #eef2ff;
+    }
+    .cand-fields-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 10px;
+    }
+    .cand-field {
+      background: linear-gradient(135deg, #f8fafc 0%, #f5f3ff 100%);
+      border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 11px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .cand-field.wide { grid-column: 1 / -1; }
+    .cand-field-label {
+      font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #4338ca;
+    }
+    .cand-field-val {
+      font-size: 0.84rem; color: var(--text-primary); word-break: break-word; white-space: pre-wrap; line-height: 1.45;
+    }
+
     @media (max-width: 960px) {
       .admin-shell { grid-template-columns: 1fr; }
       .sidebar { position: relative; height: auto; }
@@ -78,6 +102,7 @@
 
       <nav class="side-nav">
         <button type="button" class="side-btn active" data-view="overview">Overview</button>
+        <button type="button" class="side-btn" data-view="assigned">Assigned Candidates</button>
         <button type="button" class="side-btn" data-view="applications">Applications</button>
         <button type="button" class="side-btn" data-view="hrms">My HRMS (Breaks)</button>
         <button type="button" class="side-btn" data-view="attendance">Attendance Log (IST)</button>
@@ -124,6 +149,24 @@
           </div>
           <div id="recentList"></div>
         </div>
+      </section>
+
+      <!-- ASSIGNED CANDIDATES (ADMIN-ASSIGNED, STRICT READ-ONLY) -->
+      <section class="tab-view" id="view-assigned">
+        <div class="page-head">
+          <div>
+            <h1>Assigned Candidates</h1>
+            <p>Candidates assigned to you by Admin. <strong>Read-only:</strong> only Admin can edit candidate details or reassign candidates.</p>
+          </div>
+          <span class="badge badge-blue" style="padding:7px 12px;font-size:0.74rem;">Read-Only Access</span>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="search" id="assignedSearchInput" class="form-input" style="flex:1;min-width:240px;" placeholder="Search assigned candidates by name, email, city, state, job titles, or visa..." />
+          <span id="assignedCountLabel" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);"></span>
+        </div>
+
+        <div id="assignedCandidatesList"></div>
       </section>
 
       <!-- APPLICATIONS -->
@@ -278,6 +321,7 @@
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     let authState = null;
     let allApps = [];
+    let allAssigned = [];
     let allJobs = [];
     let allAttendance = [];
 
@@ -309,15 +353,17 @@
       document.getElementById('recName').textContent = authState.user.full_name;
       document.getElementById('recTitle').textContent = authState.user.title || 'Recruiter';
 
-      const [overview, appsData, jobsData, attData] = await Promise.all([
+      const [overview, appsData, jobsData, attData, assignedData] = await Promise.all([
         Ascenso.api('/api/recruiter/overview'),
         Ascenso.api('/api/recruiter/applications'),
         Ascenso.api('/api/jobs?includeClosed=1'),
         Ascenso.api('/api/recruiter/attendance'),
+        Ascenso.api('/api/recruiter/assigned-candidates'),
       ]);
 
       allApps = appsData.applications;
       allJobs = jobsData.jobs;
+      allAssigned = assignedData.candidates || [];
 
       document.getElementById('ovOpenRoles').textContent = overview.openRoles;
       document.getElementById('ovTotalApps').textContent = overview.totalApps;
@@ -337,12 +383,63 @@
         </div>
       `).join('');
 
+      renderAssignedCandidates();
       renderAppsTable();
       renderAttendance(attData);
       renderBulkAtsSelect();
       renderSecurityPanel();
       loadMyHrms();
     }
+
+    function roField(label, val, wide = false, mono = false) {
+      return `<div class="cand-field${wide ? ' wide' : ''}">
+        <span class="cand-field-label">${Ascenso.escapeHtml(label)}</span>
+        <div class="cand-field-val"${mono ? ' style="font-family:monospace;"' : ''}>${val ? Ascenso.escapeHtml(val) : '<span style="color:var(--text-muted);font-family:inherit;">—</span>'}</div>
+      </div>`;
+    }
+
+    function renderAssignedCandidates() {
+      const q = (document.getElementById('assignedSearchInput')?.value || '').trim().toLowerCase();
+      const rows = q
+        ? allAssigned.filter((c) => `${c.full_name} ${c.email} ${c.phone} ${c.address} ${c.city} ${c.state} ${c.pincode} ${c.education} ${c.professional_experience} ${c.job_titles} ${c.visa_status}`.toLowerCase().includes(q))
+        : allAssigned;
+      const countEl = document.getElementById('assignedCountLabel');
+      if (countEl) countEl.textContent = `${rows.length} assigned`;
+      const el = document.getElementById('assignedCandidatesList');
+      if (!el) return;
+      if (!rows.length) {
+        el.innerHTML = '<div class="card" style="text-align:center;color:var(--text-muted);padding:34px;">No candidates have been assigned to you by Admin yet.</div>';
+        return;
+      }
+      el.innerHTML = rows.map((c) => `
+        <article class="cand-card">
+          <div class="cand-card-head">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3 style="margin:0;color:var(--indigo-950);font-size:1.05rem;">${Ascenso.escapeHtml(c.full_name)}</h3>
+                ${c.visa_status ? `<span class="badge badge-blue">${Ascenso.escapeHtml(c.visa_status)}</span>` : ''}
+                <span class="badge badge-slate">Read-Only</span>
+              </div>
+              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;">Assigned ${c.assigned_at ? Ascenso.formatDate(c.assigned_at) : '—'}${c.assigned_recruiter_name ? ` &bull; Owner: ${Ascenso.escapeHtml(c.assigned_recruiter_name)}` : ''}</div>
+            </div>
+          </div>
+          <div class="cand-fields-grid">
+            ${roField('Email', c.email)}
+            ${roField('Phone', c.phone)}
+            ${roField('Visa Status', c.visa_status)}
+            ${roField('SSN (Masked)', c.ssn_masked, false, true)}
+            ${roField('Address', c.address, true)}
+            ${roField('City', c.city)}
+            ${roField('State', c.state)}
+            ${roField('Pincode / ZIP', c.pincode)}
+            ${roField('Job Titles', c.job_titles, true)}
+            ${roField('Education', c.education, true)}
+            ${roField('Professional Experience', c.professional_experience, true)}
+          </div>
+        </article>
+      `).join('');
+    }
+    document.getElementById('assignedSearchInput').addEventListener('input', renderAssignedCandidates);
 
     let hrmsTimer = null;
     function fmtDur(sec) {
