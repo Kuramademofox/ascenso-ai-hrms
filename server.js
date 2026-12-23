@@ -1065,6 +1065,24 @@ async function handleAPI(req, res, url) {
       return sendJSON(res, 200, { ok: true, hrms_access: Boolean(enabled) });
     }
 
+    if (method === 'GET' && pathname === '/api/admin/submissions') {
+      const rows = await db.prepare(`
+        SELECT a.*,
+               COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+               CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
+               COALESCE(j.location, a.current_location, '') as job_location,
+               COALESCE(j.description, '') as job_description,
+               COALESCE(rec.full_name, 'Recruiter') as recruiter_name,
+               COALESCE(rec.email, '') as recruiter_email
+        FROM applications a
+        LEFT JOIN jobs j ON j.id = a.job_id
+        LEFT JOIN users rec ON rec.id = a.added_by_user_id
+        WHERE a.added_by_recruiter = 1
+        ORDER BY a.id DESC
+      `).all();
+      return sendJSON(res, 200, { submissions: rows });
+    }
+
     if (method === 'GET' && pathname === '/api/admin/hrms/shifts') {
       const shifts = await db.prepare(`
         SELECT s.*,

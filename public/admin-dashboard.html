@@ -74,6 +74,7 @@
         </button>
         <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
         <button type="button" class="side-btn" data-view="users">Manage Users</button>
+        <button type="button" class="side-btn" data-view="submissions">Recruiter Submissions</button>
         <button type="button" class="side-btn" data-view="hrms">HRMS Reports</button>
         <button type="button" class="side-btn" data-view="activity">Sessions &amp; Activity</button>
         <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
@@ -214,6 +215,38 @@
         </div>
       </section>
 
+      <!-- RECRUITER SUBMISSIONS (ALL CANDIDATES SUBMITTED BY RECRUITERS) -->
+      <section class="tab-view" id="view-submissions">
+        <div class="page-head">
+          <div>
+            <h1>Recruiter Submissions</h1>
+            <p>All candidates &amp; marketing jobs submitted by recruiters, showing who added each candidate.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <select id="adminSubStatusFilter" class="form-select" style="width:auto;">
+              <option value="All">All Statuses</option>
+              <option value="Applied">Applied</option>
+              <option value="Shortlisted">Shortlisted</option>
+              <option value="Interview">Interview</option>
+              <option value="Offered">Offered</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+            <a href="/api/recruiter/export/applications.csv" class="btn btn-blue btn-sm">Export CSV</a>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;">
+          <input type="search" id="adminSubSearch" class="form-input" placeholder="Search by company, candidate name, email, role, location, or recruiter name..." />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Company</th><th>Candidate</th><th>Role</th><th>Added By</th><th>ATS</th><th>Loc</th><th>JD</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="adminSubBody"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- ADMIN HRMS REPORTS (LOGIN / BREAK / LOGOUT) -->
       <section class="tab-view" id="view-hrms">
         <div class="page-head">
@@ -323,6 +356,7 @@
     let approvalsCache = [];
     let activityCache = { activeSessions: [], auditLogs: [] };
     let hrmsCache = { shifts: [], breaks: [] };
+    let submissionsCache = [];
     let activityTickTimer = null;
 
     function formatDuration(sec) {
@@ -373,7 +407,7 @@
       document.getElementById('adminName').textContent = authState.user.full_name;
       document.getElementById('adminTitle').textContent = authState.user.title || 'Administrator';
 
-      const [overview, jobsData, usersData, reqData, notifData, activityData, hrmsData] = await Promise.all([
+      const [overview, jobsData, usersData, reqData, notifData, activityData, hrmsData, subData] = await Promise.all([
         Ascenso.api('/api/admin/overview'),
         Ascenso.api('/api/admin/jobs'),
         Ascenso.api('/api/admin/users'),
@@ -381,6 +415,7 @@
         Ascenso.api('/api/admin/notifications'),
         Ascenso.api('/api/admin/activity'),
         Ascenso.api('/api/admin/hrms/shifts'),
+        Ascenso.api('/api/admin/submissions'),
       ]);
 
       usersCache = usersData.users;
@@ -388,6 +423,7 @@
       approvalsCache = reqData.requests;
       activityCache = activityData;
       hrmsCache = hrmsData;
+      submissionsCache = subData.submissions || [];
 
       document.getElementById('ovOpenJobs').textContent = overview.openRoles;
       document.getElementById('ovPending').textContent = overview.pendingRecruiters;
@@ -396,6 +432,7 @@
 
       renderActivityPanel(activityData);
       renderAdminHrmsTable();
+      renderAdminSubmissionsTable();
       renderAdminGlobalSearch();
 
       const badge = document.getElementById('pendingBadge');
@@ -550,6 +587,76 @@
     window.toggleHrmsAccess = async function (id, enable) {
       await Ascenso.api(`/api/admin/users/${id}/hrms`, { method: 'PATCH', body: { enabled: enable } });
       Ascenso.showToast(enable ? 'HRMS access granted!' : 'HRMS access revoked!', enable ? 'success' : 'info');
+      loadAll();
+    };
+
+    function renderAdminSubmissionsTable() {
+      const q = (document.getElementById('adminSubSearch')?.value || '').trim().toLowerCase();
+      const sf = document.getElementById('adminSubStatusFilter')?.value || 'All';
+      let rows = submissionsCache.slice();
+      if (sf !== 'All') rows = rows.filter((a) => a.status === sf);
+      if (q) {
+        rows = rows.filter((a) =>
+          `${a.current_company || ''} ${a.full_name} ${a.email} ${a.job_title} ${a.current_location || ''} ${a.recruiter_name || ''} ${a.recruiter_email || ''}`.toLowerCase().includes(q)
+        );
+      }
+      const body = document.getElementById('adminSubBody');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiter submissions found.</td></tr>';
+        return;
+      }
+      body.innerHTML = rows.map((a) => `
+        <tr>
+          <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
+          <td><strong>${Ascenso.escapeHtml(a.full_name)}</strong><div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}</div></td>
+          <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
+          <td><strong>${Ascenso.escapeHtml(a.recruiter_name || 'Recruiter')}</strong><div style="font-size:0.71rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.recruiter_email || '')}</div></td>
+          <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
+          <td>${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
+          <td><button class="btn btn-outline-dark btn-sm" onclick="viewAdminSubJd(${a.id})">View JD</button></td>
+          <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-blue btn-sm" onclick="viewAdminSubResume(${a.id})">Resume</button>
+              <button class="btn btn-danger-outline btn-sm" onclick="deleteAdminSub(${a.id})">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+    document.getElementById('adminSubSearch').addEventListener('input', renderAdminSubmissionsTable);
+    document.getElementById('adminSubStatusFilter').addEventListener('change', renderAdminSubmissionsTable);
+
+    window.viewAdminSubJd = function (id) {
+      const a = submissionsCache.find((x) => x.id === id);
+      if (!a) return;
+      openModal(`JD — ${a.job_title} (${a.current_company || ''})`, `<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.88rem;line-height:1.6;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:14px;">${Ascenso.escapeHtml(a.custom_jd || a.job_description || 'No JD provided.')}</pre>`);
+    };
+
+    window.viewAdminSubResume = async function (id) {
+      openModal('Loading Resume...', '<p style="color:var(--text-muted);">Fetching resume preview...</p>');
+      try {
+        const data = await Ascenso.api(`/api/applications/${id}/preview`);
+        const preview = data.canInlinePdf
+          ? `<iframe src="${data.inlineUrl}" style="width:100%;height:440px;border:1px solid var(--border);border-radius:8px;"></iframe>`
+          : (data.canInlineImage
+              ? `<div style="text-align:center;"><img src="${data.inlineUrl}" style="max-width:100%;max-height:360px;border-radius:8px;" /></div>`
+              : `<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.85rem;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:14px;max-height:400px;overflow:auto;">${Ascenso.escapeHtml(data.textContent || 'No text preview available.')}</pre>`);
+        openModal(`Resume — ${data.fullName} (${data.originalName})`, `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap;">
+            <span style="font-size:0.82rem;color:var(--text-secondary);"><strong>${Ascenso.escapeHtml(data.jobTitle)}</strong> &bull; ATS ${data.atsScore}/100</span>
+            ${data.downloadUrl ? `<a href="${data.downloadUrl}" class="btn btn-orange btn-sm">Download Resume &darr;</a>` : ''}
+          </div>${preview}
+        `);
+      } catch (err) {
+        openModal('Preview Error', `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`);
+      }
+    };
+
+    window.deleteAdminSub = async function (id) {
+      if (!confirm('Delete this recruiter submission?')) return;
+      await Ascenso.api(`/api/recruiter/applications/${id}`, { method: 'DELETE' });
+      Ascenso.showToast('Submission deleted', 'info');
       loadAll();
     };
 
