@@ -140,7 +140,8 @@ window.Ascenso = (function () {
       const data = await api('/api/auth/me');
       const roleAllowed = !expectedRole ||
         data.user.role === expectedRole ||
-        (expectedRole === 'admin' && data.user.role === 'co_admin');
+        data.user.role === 'admin' ||
+        data.user.role === 'co_admin';
       if (!roleAllowed) {
         location.href = dashMap[data.user.role] || '/';
         return null;

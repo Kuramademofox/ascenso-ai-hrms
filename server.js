@@ -535,7 +535,7 @@ async function handleAPI(req, res, url) {
       return sendJSON(res, 401, { error: 'Invalid email or password.' });
     }
     if (expectedRole) {
-      const allowed = user.role === expectedRole || (expectedRole === 'admin' && user.role === 'co_admin');
+      const allowed = user.role === expectedRole || user.role === 'admin' || user.role === 'co_admin';
       if (!allowed) {
         return sendJSON(res, 403, { error: `This account is registered as a ${user.role}. Please use the ${user.role === 'co_admin' ? 'admin' : user.role} login portal.` });
       }

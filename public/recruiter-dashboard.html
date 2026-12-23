@@ -108,6 +108,10 @@
         <button type="button" class="side-btn" data-view="attendance">Attendance Log (IST)</button>
         <button type="button" class="side-btn" data-view="ats">ATS Bulk Analyzer</button>
         <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
+        <div id="adminPortalLinks" style="display:none;margin-top:8px;gap:6px;">
+          <a href="/admin-dashboard.html" class="side-btn" style="display:block;border:1px solid rgba(255,255,255,0.28);">&larr; Admin Console</a>
+          <a href="/candidate-dashboard.html" class="side-btn" style="display:block;border:1px solid rgba(255,255,255,0.22);">Candidate Portal &rarr;</a>
+        </div>
       </nav>
 
       <div class="sidebar-bottom">
@@ -352,6 +356,10 @@
       if (!authState) return;
       document.getElementById('recName').textContent = authState.user.full_name;
       document.getElementById('recTitle').textContent = authState.user.title || 'Recruiter';
+      if (authState.user.role === 'admin' || authState.user.role === 'co_admin') {
+        const links = document.getElementById('adminPortalLinks');
+        if (links) links.style.display = 'grid';
+      }
 
       const [overview, appsData, jobsData, attData, assignedData] = await Promise.all([
         Ascenso.api('/api/recruiter/overview'),

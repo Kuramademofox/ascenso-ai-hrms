@@ -69,6 +69,10 @@
         </nav>
       </div>
       <div class="portal-user">
+        <div id="candAdminLinks" style="display:none;gap:6px;align-items:center;">
+          <a href="/admin-dashboard.html" class="btn btn-blue btn-sm">&larr; Admin</a>
+          <a href="/recruiter-dashboard.html" class="btn btn-outline-dark btn-sm">Recruiter ATS</a>
+        </div>
         <div class="user-meta">
           <strong id="navUserName">Loading...</strong>
           <span id="navUserEmail"></span>
@@ -327,6 +331,10 @@
       const u = authState.user;
       document.getElementById('navUserName').textContent = u.full_name;
       document.getElementById('navUserEmail').textContent = u.email;
+      if (u.role === 'admin' || u.role === 'co_admin') {
+        const links = document.getElementById('candAdminLinks');
+        if (links) links.style.display = 'inline-flex';
+      }
 
       // Populate profile
       document.getElementById('profName').value = u.full_name || '';
