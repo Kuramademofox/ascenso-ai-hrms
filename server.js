@@ -372,6 +372,9 @@ function serveStaticFile(req, res, pathname) {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     'X-Content-Type-Options': 'nosniff',
   };
+  if (ext === '.html' || ext === '.js' || ext === '.css') {
+    headers['Cache-Control'] = 'no-cache, must-revalidate';
+  }
   if (PRIVATE_DASHBOARD_FILES.has(target)) {
     headers['X-Robots-Tag'] = 'noindex, nofollow';
   }

@@ -215,10 +215,13 @@ window.Ascenso = (function () {
 
     // 0. Company Name
     let company = '';
-    const badCompany = /^(?:us|the\s+role|the\s+job|the\s+position|the\s+company|the\s+team|this\s+role|our\s+team|our\s+company|overview|summary|description|remote|hybrid|onsite|on-site|full[\s-]?time|part[\s-]?time|contract|confidential|you|your\s+role)$/i;
+    const badCompany = /^(?:us|we|our|you|the\s+role|the\s+job|the\s+position|the\s+company|the\s+team|this\s+role|our\s+team|our\s+company|who\s+we\s+are|job\s+description|description|overview|summary|remote|hybrid|onsite|on-site|full[\s-]?time|part[\s-]?time|contract|confidential|your\s+role|this\s+position|the\s+ideal|the\s+candidate|equal\s+opportunity|key\s+responsibilities|qualifications|requirements|benefits|position|location|department|experience|education)$/i;
     const cleanCompany = (raw) => {
-      const c = String(raw || '').split(/\r?\n|\s*[|]\s*|\s+[—–]\s+|\s+is\s+|\s*[,.;:]\s*/)[0].replace(/^[@\-\s]+|[\s:.,;\-]+$/g, '').trim().slice(0, 70);
+      const c = String(raw || '').split(/\r?\n|\s*[|]\s*|\s+[—–]\s+|\s+is\s+|\s*[,.;:]\s*/)[0].replace(/^[@\-\s]+|[\s:.,;\-!]+$/g, '').trim().slice(0, 64);
       if (!c || c.length < 2 || badCompany.test(c)) return '';
+      if (/[<>\/\\]/.test(c)) return '';
+      if (/^(?:level|positions?|entry|senior|junior|mid|staff|principal|lead|about|the|this|our|your|a|an|for|in|at|with|to|and|or)\b/i.test(c)) return '';
+      if (c.split(/\s+/).length > 5) return '';
       return c;
     };
     const compLabel = text.match(/^(?:company(?:\s*name)?|client(?:\s*name)?|employer|organization|organisation|hiring\s+company|firm)\s*[:\-–]\s*(.+)$/im);
@@ -228,17 +231,17 @@ window.Ascenso = (function () {
       if (aboutMatch) {
         for (const m of aboutMatch) {
           const cand = cleanCompany(m.replace(/^about[ \t]+/i, ''));
-          if (cand && !/^(the|this|our|your|who|what)\b/i.test(cand)) { company = cand; break; }
+          if (cand) { company = cand; break; }
         }
       }
     }
     if (!company) {
-      const roleAt = text.match(/(?:^|\n)[^\n]{3,60}[ \t]+at[ \t]+([A-Z][A-Za-z0-9&.'\-]+(?:[ \t]+[A-Z][A-Za-z0-9&.'\-]+){0,3})(?=[ \t]*[|\-–—\n,]|$)/);
-      if (roleAt) company = cleanCompany(roleAt[1]);
+      const isAction = text.match(/(?:^|\n|\.[ \t]+)([A-Z][A-Za-z0-9&.'\-]+(?:[ \t]+[A-Z][A-Za-z0-9&.'\-]+){0,3})[ \t]+is[ \t]+(?:building|creating|transforming|reimagining|developing|pioneering|powering|seeking|hiring|looking[ \t]+for|recruiting|revolutionizing|a[ \t]+leading|an[ \t]+established|one[ \t]+of|the[ \t]+)/);
+      if (isAction) company = cleanCompany(isAction[1]);
     }
     if (!company) {
-      const isHiring = text.match(/(?:^|\n|\.[ \t]+)([A-Z][A-Za-z0-9&.'\-]+(?:[ \t]+[A-Z][A-Za-z0-9&.'\-]+){0,3})[ \t]+is[ \t]+(?:seeking|hiring|looking[ \t]+for|recruiting|a[ \t]+leading)/);
-      if (isHiring) company = cleanCompany(isHiring[1]);
+      const roleAt = text.match(/(?:^|\n)[^\n]{3,80}[ \t]+at[ \t]+([A-Z][A-Za-z0-9&.'\-]+(?:[ \t]+[A-Z][A-Za-z0-9&.'\-]+){0,3})(?=[ \t]*[|\-–—\n,!.]|$)/);
+      if (roleAt) company = cleanCompany(roleAt[1]);
     }
     if (!company) {
       const atWe = text.match(/(?:^|\n)[ \t]*(?:at|join)[ \t]+([A-Z][A-Za-z0-9&.'\-]+(?:[ \t]+[A-Z][A-Za-z0-9&.'\-]+){0,3})[ \t]*,?[ \t]+(?:we|you[ \t]+will|our|as[ \t]+a)/i);
@@ -246,50 +249,71 @@ window.Ascenso = (function () {
     }
 
     // 1. Role / Job Title
+    const ROLE_NOUN = /\b(?:engineer|analyst|developer|architect|manager|specialist|coordinator|technician|consultant|director|scientist|designer|recruiter|associate|administrator|admin|officer|lead|intern|vp|executive|accountant|auditor|counsel|nurse|therapist|representative|operator|strategist|planner|buyer|tester|sdet|devops|sre|programmer)\b/i;
+    const cleanRole = (raw) => {
+      let r = String(raw || '').split(/\r?\n|\s*[|]\s*|\s+[—–]\s+|\s+-\s+(?:remote|hybrid|onsite|full[\s-]?time)|\s+at\s+[A-Z]/i)[0];
+      r = r.replace(/^(?:an?\s+)?(?:(?:experienced|skilled|motivated|talented|passionate|collaborative|driven|dedicated|results-oriented|detail-oriented|analytical|dynamic|strong|creative|self-motivated)\s+|and\s+)+/i, '');
+      r = r.replace(/[:;,\s.!]+$/, '').trim().slice(0, 80);
+      if (!r || r.length < 3) return '';
+      if (/^(?:who\s+we\s+are|about\s+us|job\s+description|description|summary|overview|for\s+this\s+role|this\s+role|our\s+team|team\s+members|individuals|candidates?)\b/i.test(r)) return '';
+      return r;
+    };
     let role = '';
     const roleLabel = text.match(/^(?:job\s*title|role\s*title|title|position|role|designation|opening(?:\s+for)?)\s*[:\-–]\s*(.+)$/im);
     if (roleLabel) {
-      role = roleLabel[1].trim();
-    } else {
-      const seeking = text.match(/(?:seeking|hiring|looking\s+for)\s+(?:an?\s+)?(?:experienced\s+|skilled\s+|motivated\s+|talented\s+)?([A-Za-z][A-Za-z0-9/&().,+\-\s]{2,58}?)(?=\s+(?:with|who|to\s+join|to\s+lead|to\s+manage|to\s+work|for\s+our|in\s+[A-Z]|based\s+in|at\s+[A-Z])\b|[.\n;]|$)/i);
-      if (seeking) {
-        role = seeking[1].trim();
-      } else if (lines.length && lines[0].length >= 3 && lines[0].length <= 68 && !/[.!]$/.test(lines[0]) && !/^(we are|about|summary|overview|company|job description|description|location|experience|responsibilities)\b/i.test(lines[0])) {
-        role = lines[0];
-      }
+      role = cleanRole(roleLabel[1]);
     }
-    if (role) {
-      role = role.split(/\s*[|]\s*|\s+[—–]\s+|\s+-\s+(?:remote|hybrid|onsite|full[\s-]?time)|\s+at\s+[A-Z]/i)[0].replace(/[:;,\s]+$/, '').trim().slice(0, 90);
+    if (!role) {
+      const asA = text.match(/(?:^|\n|\.[ \t]+)As[ \t]+an?[ \t]+([A-Z][A-Za-z0-9/&()+\- \t]{2,60}?)(?=[ \t]*[,.\n]|$)/);
+      if (asA && ROLE_NOUN.test(asA[1])) role = cleanRole(asA[1]);
+    }
+    if (!role) {
+      const thePlays = text.match(/(?:^|\n)[ \t]*The[ \t]+([A-Z][A-Za-z0-9/&()+\- \t]{2,60}?)[ \t]+(?:plays[ \t]+a|is[ \t]+responsible|will[ \t]+(?:lead|build|manage|own|support|design|work))/);
+      if (thePlays && ROLE_NOUN.test(thePlays[1])) role = cleanRole(thePlays[1]);
+    }
+    if (!role) {
+      const seeking = text.match(/(?:seeking|hiring|looking[ \t]+for)[ \t]+an?[ \t]+([A-Za-z][A-Za-z0-9/&().,+\- \t]{2,72}?)(?=[ \t]+(?:with|who|to[ \t]+|for[ \t]+our|in[ \t]+[A-Z]|based[ \t]+in|at[ \t]+[A-Z])\b|[.\n;]|$)/i);
+      if (seeking && ROLE_NOUN.test(seeking[1])) role = cleanRole(seeking[1]);
+    }
+    if (!role && lines.length && lines[0].length >= 3 && lines[0].length <= 68 && !/[.!]$/.test(lines[0]) && ROLE_NOUN.test(lines[0])) {
+      role = cleanRole(lines[0]);
     }
 
     // 2. Location
     let location = '';
     const locLabel = text.match(/^(?:job\s*location|work\s*location|office\s*location|location|city|based\s+in)\s*[:\-–]\s*(.+)$/im);
     if (locLabel) {
-      location = locLabel[1].trim().split('\n')[0].trim().slice(0, 90);
-    } else {
-      const usCityState = text.match(/\b([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?,[ \t]*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)(?:[ \t]+\d{5})?)\b/);
-      if (usCityState) {
-        location = usCityState[1].trim();
-      } else {
-        const knownLoc = text.match(/\b(Hyderabad|Bengaluru|Bangalore|Mumbai|Pune|Chennai|New\s+Delhi|Delhi|Noida|Gurugram|Gurgaon|Kolkata|Ahmedabad|Austin|Dallas|Houston|Chicago|Atlanta|Seattle|Boston|Denver|New\s+York|San\s+Francisco|San\s+Jose|Charlotte|Phoenix|Remote)\b/i);
-        if (knownLoc) location = knownLoc[1].trim();
-      }
+      location = locLabel[1].trim().split(/\r?\n/)[0].trim().slice(0, 90);
+    }
+    if (!location) {
+      const hybridIn = text.match(/\b(?:hybrid|on[\s-]?site|in[\s-]?person|based)[ \t]+in[ \t]+([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?,[ \t]*(?:[A-Z]{2}|[A-Z][a-z]+))/);
+      if (hybridIn) location = hybridIn[1].trim();
+    }
+    if (!location) {
+      const usCityState = text.match(/\b([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?,[ \t]*(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)(?:[ \t]+\d{5})?)\b(?![ \t]+(?:Reinsurance|Insurance|Corp|Inc|LLC|Group|Bank))/);
+      if (usCityState) location = usCityState[1].trim();
+    }
+    if (!location) {
+      const knownLoc = text.match(/\b(Hyderabad|Bengaluru|Bangalore|Mumbai|Pune|Chennai|New[ \t]+Delhi|Delhi|Noida|Gurugram|Gurgaon|Kolkata|Ahmedabad|Austin|Dallas|Houston|Chicago|Atlanta|Seattle|Boston|Denver|New[ \t]+York|San[ \t]+Francisco|San[ \t]+Jose|Charlotte|Phoenix|Washington[ \t]*,?[ \t]*D\.?C\.?|Remote)\b/i);
+      if (knownLoc) location = knownLoc[1].trim();
     }
 
     // 3. Experience (Years)
     let experienceYears = null;
     const expLabel = text.match(/^(?:experience|required\s+experience|years\s+of\s+experience|exp)\s*[:\-–]\s*([^\n]+)/im);
     const expSource = expLabel ? expLabel[1] : text;
-    const expMatch = expSource.match(/(?:minimum|min\.?|at\s+least)?\s*(\d{1,2}(?:\.\d)?)\s*(?:\+|plus|\s*(?:-|–|to)\s*\d{1,2}(?:\.\d)?)?\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:relevant|hands-on|total|work|professional|industry|related))*\s*(?:experience|exp\.?)?/i);
-    if (expMatch) {
-      const n = parseFloat(expMatch[1]);
-      if (Number.isFinite(n) && n >= 0 && n <= 35) experienceYears = n;
+    const expMatches = [...expSource.matchAll(/(?:minimum|min\.?|at[ \t]+least)?[ \t]*(\d{1,2}(?:\.\d)?)[ \t]*(?:\+|plus|[ \t]*(?:-|–|to)[ \t]*\d{1,2}(?:\.\d)?)?[ \t]*(?:years?|yrs?)(?:[ \t]+of)?(?:[ \t]+(?:relevant|hands-on|total|work|professional|industry|related|direct|prior|experience|in|software|data|analytics|engineering))*/gi)];
+    for (const m of expMatches) {
+      const tail = expSource.slice(m.index, m.index + m[0].length + 28).toLowerCase();
+      if (/business|founded|ago|serving|history|healthcare\s+experience/.test(tail) && !expLabel) continue;
+      if (!/experience|exp|minimum|min\.|required|qualifications/.test(tail) && !expLabel && !/\+/.test(m[0]) && !/[-–]|to/.test(m[0])) continue;
+      const n = parseFloat(m[1]);
+      if (Number.isFinite(n) && n >= 0 && n <= 25) { experienceYears = n; break; }
     }
 
     // 4. Work Mode
     let workMode = '';
-    if (/\b(remote|work\s*from\s*home|wfh)\b/i.test(text)) workMode = 'Remote';
+    if (/\b(remote|work[ \t]*from[ \t]*home|wfh)\b/i.test(text)) workMode = 'Remote';
     else if (/\bhybrid\b/i.test(text)) workMode = 'Hybrid';
     else if (/\b(on[\s-]?site|in[\s-]?person|in[\s-]?office)\b/i.test(text)) workMode = 'Onsite';
 
