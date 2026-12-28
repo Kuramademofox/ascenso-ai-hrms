@@ -210,8 +210,40 @@ window.Ascenso = (function () {
 
   function parseJdDetails(rawJd) {
     const text = String(rawJd || '').replace(/\r/g, '').trim();
-    if (!text) return { role: '', location: '', experienceYears: null, workMode: '' };
+    if (!text) return { company: '', role: '', location: '', experienceYears: null, workMode: '' };
     const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+    // 0. Company Name
+    let company = '';
+    const badCompany = /^(?:us|the\s+role|the\s+job|the\s+position|the\s+company|the\s+team|this\s+role|our\s+team|our\s+company|overview|summary|description|remote|hybrid|onsite|on-site|full[\s-]?time|part[\s-]?time|contract|confidential|you|your\s+role)$/i;
+    const cleanCompany = (raw) => {
+      const c = String(raw || '').split(/\s*[|]\s*|\s+[—–]\s+|\s+is\s+|\s*[,.;:]\s*/)[0].replace(/^[@\-\s]+|[\s:.,;\-]+$/g, '').trim().slice(0, 70);
+      if (!c || c.length < 2 || badCompany.test(c)) return '';
+      return c;
+    };
+    const compLabel = text.match(/^(?:company(?:\s*name)?|client(?:\s*name)?|employer|organization|organisation|hiring\s+company|firm)\s*[:\-–]\s*(.+)$/im);
+    if (compLabel) company = cleanCompany(compLabel[1]);
+    if (!company) {
+      const aboutMatch = text.match(/^(?:about)\s+([A-Z][A-Za-z0-9&.,'\-\s]{1,55}?)(?=\s*[:\n]|$)/gm);
+      if (aboutMatch) {
+        for (const m of aboutMatch) {
+          const cand = cleanCompany(m.replace(/^about\s+/i, ''));
+          if (cand && !/^(the|this|our|your|who|what)\b/i.test(cand)) { company = cand; break; }
+        }
+      }
+    }
+    if (!company) {
+      const roleAt = text.match(/(?:^|\n)[^\n]{3,60}\s+at\s+([A-Z][A-Za-z0-9&.'\-]+(?:\s+[A-Z][A-Za-z0-9&.'\-]+){0,3})(?=\s*[|\-–—\n,]|$)/);
+      if (roleAt) company = cleanCompany(roleAt[1]);
+    }
+    if (!company) {
+      const isHiring = text.match(/(?:^|\n|\.\s+)([A-Z][A-Za-z0-9&.'\-]+(?:\s+[A-Z][A-Za-z0-9&.'\-]+){0,3})\s+is\s+(?:seeking|hiring|looking\s+for|recruiting|a\s+leading)/);
+      if (isHiring) company = cleanCompany(isHiring[1]);
+    }
+    if (!company) {
+      const atWe = text.match(/(?:^|\n)\s*(?:at|join)\s+([A-Z][A-Za-z0-9&.'\-]+(?:\s+[A-Z][A-Za-z0-9&.'\-]+){0,3})\s*,?\s+(?:we|you\s+will|our|as\s+a)/i);
+      if (atWe) company = cleanCompany(atWe[1]);
+    }
 
     // 1. Role / Job Title
     let role = '';
@@ -227,7 +259,7 @@ window.Ascenso = (function () {
       }
     }
     if (role) {
-      role = role.split(/\s*[|]\s*|\s+[—–]\s+|\s+-\s+(?:remote|hybrid|onsite|full[\s-]?time)/i)[0].replace(/[:;,\s]+$/, '').trim().slice(0, 90);
+      role = role.split(/\s*[|]\s*|\s+[—–]\s+|\s+-\s+(?:remote|hybrid|onsite|full[\s-]?time)|\s+at\s+[A-Z]/i)[0].replace(/[:;,\s]+$/, '').trim().slice(0, 90);
     }
 
     // 2. Location
@@ -261,7 +293,7 @@ window.Ascenso = (function () {
     else if (/\bhybrid\b/i.test(text)) workMode = 'Hybrid';
     else if (/\b(on[\s-]?site|in[\s-]?person|in[\s-]?office)\b/i.test(text)) workMode = 'Onsite';
 
-    return { role, location, experienceYears, workMode };
+    return { company, role, location, experienceYears, workMode };
   }
 
   const EXP_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
