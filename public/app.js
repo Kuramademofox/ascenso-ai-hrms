@@ -295,14 +295,22 @@ window.Ascenso = (function () {
     const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
     const out = [];
     for (const line of lines) {
-      // Matches: "Client 1: Google | Jan 2020 – Dec 2024 (5 yrs)" or "Google | Jan 2020 - Present"
+      // Matches: "Client 1: Google (Company: TCS) | Jan 2020 – Dec 2024 (5 yrs)" or "Client 1: Google | Jan 2020 - Present"
       const m = line.match(/^(?:Client\s*\d+\s*:\s*)?([^|]+?)\s*\|\s*([A-Za-z]{3})\s+(\d{4})\s*(?:[-–—]|to)\s*(Present|([A-Za-z]{3})\s+(\d{4}))/i);
       if (m) {
+        let clientPart = m[1].trim();
+        let company = '';
+        const compMatch = clientPart.match(/^(.*?)\s*\(\s*Company\s*:\s*([^)]+?)\s*\)\s*$/i);
+        if (compMatch) {
+          clientPart = compMatch[1].trim();
+          company = compMatch[2].trim();
+        }
         const isPresent = /^present$/i.test(m[4]);
         const smNorm = EXP_MONTHS.find((x) => x.toLowerCase() === m[2].toLowerCase()) || 'Jan';
         const emNorm = !isPresent && m[5] ? (EXP_MONTHS.find((x) => x.toLowerCase() === m[5].toLowerCase()) || 'Dec') : 'Dec';
         out.push({
-          client: m[1].trim(),
+          client: clientPart,
+          company,
           startMonth: smNorm,
           startYear: m[3],
           endMonth: isPresent ? '' : emNorm,
@@ -310,9 +318,10 @@ window.Ascenso = (function () {
           isPresent,
         });
       } else {
-        // Legacy free-text line: keep it as the client label so nothing is lost
+        // Legacy free-text line: keep it safely without data loss
         out.push({
           client: line.replace(/^Client\s*\d+\s*:\s*/i, ''),
+          company: '',
           startMonth: 'Jan',
           startYear: '',
           endMonth: 'Dec',
@@ -325,18 +334,22 @@ window.Ascenso = (function () {
   }
 
   function formatClientExps(rows) {
-    const cleaned = (rows || []).filter((r) => String(r.client || '').trim());
+    const cleaned = (rows || []).filter((r) => String(r.client || '').trim() || String(r.company || '').trim());
     return cleaned.map((r, idx) => {
-      const name = String(r.client || '').trim();
+      const clientName = String(r.client || '').trim();
+      const compName = String(r.company || '').trim();
+      const head = clientName
+        ? (compName ? `${clientName} (Company: ${compName})` : clientName)
+        : `(Company: ${compName})`;
       const dur = calcClientDuration(r.startMonth, r.startYear, r.endMonth, r.endYear, r.isPresent);
       const hasStart = r.startMonth && /^\d{4}$/.test(String(r.startYear || '').trim());
       const hasEnd = r.isPresent || (r.endMonth && /^\d{4}$/.test(String(r.endYear || '').trim()));
       if (hasStart && hasEnd) {
         const endPart = r.isPresent ? 'Present' : `${r.endMonth} ${String(r.endYear).trim()}`;
         const durPart = dur && dur !== 'Invalid dates' ? ` (${dur})` : '';
-        return `Client ${idx + 1}: ${name} | ${r.startMonth} ${String(r.startYear).trim()} – ${endPart}${durPart}`;
+        return `Client ${idx + 1}: ${head} | ${r.startMonth} ${String(r.startYear).trim()} – ${endPart}${durPart}`;
       }
-      return `Client ${idx + 1}: ${name}`;
+      return `Client ${idx + 1}: ${head}`;
     }).join('\n');
   }
 
@@ -347,7 +360,7 @@ window.Ascenso = (function () {
     let readOnly = Boolean(options.readOnly);
     let rows = parseClientExps(initialText);
     if (!rows.length && !readOnly) {
-      rows = [{ client: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
+      rows = [{ client: '', company: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
     }
 
     function monthOptions(sel) {
@@ -374,6 +387,10 @@ window.Ascenso = (function () {
               <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" style="font-size:0.72rem;">Client Name</label>
                 <input type="text" class="form-input exp-client" data-idx="${idx}" value="${escapeHtml(r.client)}" ${roAttr} placeholder="e.g., Google / Infosys" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" style="font-size:0.72rem;">Company Name</label>
+                <input type="text" class="form-input exp-company" data-idx="${idx}" value="${escapeHtml(r.company || '')}" ${roAttr} placeholder="e.g., TCS / Wipro / Direct" />
               </div>
               <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" style="font-size:0.72rem;">Start (Month / Year)</label>
@@ -409,6 +426,7 @@ window.Ascenso = (function () {
       };
 
       root.querySelectorAll('.exp-client').forEach((el) => el.addEventListener('input', () => { rows[Number(el.dataset.idx)].client = el.value; }));
+      root.querySelectorAll('.exp-company').forEach((el) => el.addEventListener('input', () => { rows[Number(el.dataset.idx)].company = el.value; }));
       root.querySelectorAll('.exp-sm').forEach((el) => el.addEventListener('change', () => { const i = Number(el.dataset.idx); rows[i].startMonth = el.value; updateBadge(i); }));
       root.querySelectorAll('.exp-sy').forEach((el) => el.addEventListener('input', () => { const i = Number(el.dataset.idx); rows[i].startYear = el.value; updateBadge(i); }));
       root.querySelectorAll('.exp-em').forEach((el) => el.addEventListener('change', () => { const i = Number(el.dataset.idx); rows[i].endMonth = el.value; updateBadge(i); }));
@@ -423,7 +441,7 @@ window.Ascenso = (function () {
         render();
       }));
       root.querySelector('.exp-add-btn')?.addEventListener('click', () => {
-        rows.push({ client: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false });
+        rows.push({ client: '', company: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false });
         render();
       });
     }
@@ -434,14 +452,14 @@ window.Ascenso = (function () {
       setValue: (text) => {
         rows = parseClientExps(text);
         if (!rows.length && !readOnly) {
-          rows = [{ client: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
+          rows = [{ client: '', company: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
         }
         render();
       },
       setReadOnly: (nextRo) => {
         readOnly = Boolean(nextRo);
         if (!rows.length && !readOnly) {
-          rows = [{ client: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
+          rows = [{ client: '', company: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
         }
         render();
       },

@@ -185,8 +185,41 @@ async function getAuthenticatedSession(req) {
   return session;
 }
 
-function clearSessionCookie() {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+function clearSessionCookie(isHttps = false) {
+  const secureAttr = isHttps ? '; Secure' : '';
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax${secureAttr}; Max-Age=0`;
+}
+
+async function closeUserActiveHrmsShift(userId) {
+  const activeShifts = await db.prepare("SELECT id FROM hrms_shifts WHERE user_id = ? AND status IN ('Working', 'On Break')").all(userId);
+  if (!activeShifts.length) return 0;
+  const ist = getCurrentISTString();
+  for (const sh of activeShifts) {
+    const [, totalRes, grossRes] = await db.batch([
+      {
+        sql: `UPDATE hrms_breaks
+              SET break_end_at = datetime('now'),
+                  break_end_ist = ?,
+                  duration_seconds = MAX(0, CAST((julianday('now') - julianday(break_start_at)) * 86400 AS INTEGER))
+              WHERE shift_id = ? AND (break_end_at = '' OR break_end_at IS NULL)`,
+        args: [ist, sh.id],
+      },
+      { sql: 'SELECT COALESCE(SUM(duration_seconds), 0) as s FROM hrms_breaks WHERE shift_id = ?', args: [sh.id] },
+      { sql: "SELECT MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) as g FROM hrms_shifts WHERE id = ?", args: [sh.id] },
+    ]);
+    const totalBreak = Number(totalRes.rows[0]?.s || 0);
+    const netWork = Math.max(0, Number(grossRes.rows[0]?.g || 0) - totalBreak);
+    await db.batch([
+      {
+        sql: `UPDATE hrms_shifts
+              SET status = 'Logged Out', logout_at = datetime('now'), logout_ist = ?, total_break_seconds = ?, net_work_seconds = ?
+              WHERE id = ?`,
+        args: [ist, totalBreak, netWork, sh.id],
+      },
+      { sql: "UPDATE attendance_logs SET check_out_ist = ?, status = 'Completed' WHERE notes = ?", args: [ist, `HRMS Shift #${sh.id}`] },
+    ]);
+  }
+  return activeShifts.length;
 }
 
 function getCurrentISTString() {
@@ -682,20 +715,27 @@ async function handleAPI(req, res, url) {
     const cookies = parseCookies(req.headers.cookie);
     if (cookies[SESSION_COOKIE]) {
       const tokHash = sha256(cookies[SESSION_COOKIE]);
-      const sess = await db.prepare('SELECT id FROM sessions WHERE token_hash = ?').get(tokHash);
+      const sess = await db.prepare('SELECT id, user_id FROM sessions WHERE token_hash = ?').get(tokHash);
       if (sess) {
-        await db.prepare(`
-          UPDATE auth_audit_logs
-          SET status = 'Logged Out',
-              logout_at = datetime('now'),
-              last_seen_at = datetime('now'),
-              duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER))
-          WHERE session_id = ? AND status = 'Active'
-        `).run(sess.id);
-        await db.prepare('DELETE FROM sessions WHERE id = ?').run(sess.id);
+        const userSessRows = await db.prepare('SELECT id FROM sessions WHERE user_id = ?').all(sess.user_id);
+        for (const row of userSessRows) heartbeatCache.delete(row.id);
+        await db.batch([
+          {
+            sql: `UPDATE auth_audit_logs
+                  SET status = 'Logged Out',
+                      logout_at = datetime('now'),
+                      last_seen_at = datetime('now'),
+                      duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER))
+                  WHERE user_id = ? AND status = 'Active'`,
+            args: [sess.user_id],
+          },
+          { sql: 'DELETE FROM sessions WHERE user_id = ?', args: [sess.user_id] },
+        ]);
+        // Automatically close any active HRMS shift & open break when user signs out
+        await closeUserActiveHrmsShift(sess.user_id);
       }
     }
-    return sendJSON(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie() });
+    return sendJSON(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie(isHttps) });
   }
 
   // ---------- AUTH: SESSION STATUS (NO 401 NOISE FOR PUBLIC PAGES) ----------
@@ -1174,14 +1214,24 @@ async function handleAPI(req, res, url) {
     const adminSessMatch = pathname.match(/^\/api\/admin\/sessions\/(\d+)$/);
     if (method === 'DELETE' && adminSessMatch) {
       const sid = Number(adminSessMatch[1]);
-      await db.prepare(`
-        UPDATE auth_audit_logs
-        SET status = 'Revoked',
-            logout_at = datetime('now'),
-            duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER))
-        WHERE session_id = ? AND status = 'Active'
-      `).run(sid);
-      await db.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
+      const targetSess = await db.prepare('SELECT id, user_id FROM sessions WHERE id = ?').get(sid);
+      heartbeatCache.delete(sid);
+      await db.batch([
+        {
+          sql: `UPDATE auth_audit_logs
+                SET status = 'Revoked',
+                    logout_at = datetime('now'),
+                    last_seen_at = datetime('now'),
+                    duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER))
+                WHERE session_id = ? AND status = 'Active'`,
+          args: [sid],
+        },
+        { sql: 'DELETE FROM sessions WHERE id = ?', args: [sid] },
+      ]);
+      if (targetSess) {
+        const rem = (await db.prepare('SELECT COUNT(*) as c FROM sessions WHERE user_id = ?').get(targetSess.user_id)).c;
+        if (!rem) await closeUserActiveHrmsShift(targetSess.user_id);
+      }
       return sendJSON(res, 200, { ok: true });
     }
 
@@ -1334,6 +1384,7 @@ async function handleAPI(req, res, url) {
       const shifts = await db.prepare(`
         SELECT s.*,
                (SELECT COUNT(*) FROM hrms_breaks b WHERE b.shift_id = s.id) as break_count,
+               COALESCE((SELECT MAX(0, CAST((julianday('now') - julianday(b.break_start_at)) * 86400 AS INTEGER)) FROM hrms_breaks b WHERE b.shift_id = s.id AND (b.break_end_at = '' OR b.break_end_at IS NULL) ORDER BY b.id DESC LIMIT 1), 0) as active_break_seconds,
                CASE WHEN s.status IN ('Working', 'On Break') THEN MAX(0, CAST((julianday('now') - julianday(s.login_at)) * 86400 AS INTEGER)) ELSE s.net_work_seconds + s.total_break_seconds END as gross_seconds
         FROM hrms_shifts s
         ORDER BY s.id DESC
@@ -1341,6 +1392,38 @@ async function handleAPI(req, res, url) {
       `).all();
       const breaks = await db.prepare('SELECT * FROM hrms_breaks ORDER BY id DESC LIMIT 400').all();
       return sendJSON(res, 200, { shifts, breaks });
+    }
+
+    const adminHrmsLogoutMatch = pathname.match(/^\/api\/admin\/hrms\/shifts\/(\d+)\/logout$/);
+    if (method === 'POST' && adminHrmsLogoutMatch) {
+      const shiftId = Number(adminHrmsLogoutMatch[1]);
+      const sh = await db.prepare("SELECT id, user_id FROM hrms_shifts WHERE id = ? AND status IN ('Working', 'On Break')").get(shiftId);
+      if (!sh) return sendJSON(res, 404, { error: 'Active shift not found.' });
+      const ist = getCurrentISTString();
+      const [, totalRes, grossRes] = await db.batch([
+        {
+          sql: `UPDATE hrms_breaks
+                SET break_end_at = datetime('now'),
+                    break_end_ist = ?,
+                    duration_seconds = MAX(0, CAST((julianday('now') - julianday(break_start_at)) * 86400 AS INTEGER))
+                WHERE shift_id = ? AND (break_end_at = '' OR break_end_at IS NULL)`,
+          args: [ist, shiftId],
+        },
+        { sql: 'SELECT COALESCE(SUM(duration_seconds), 0) as s FROM hrms_breaks WHERE shift_id = ?', args: [shiftId] },
+        { sql: "SELECT MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) as g FROM hrms_shifts WHERE id = ?", args: [shiftId] },
+      ]);
+      const totalBreak = Number(totalRes.rows[0]?.s || 0);
+      const netWork = Math.max(0, Number(grossRes.rows[0]?.g || 0) - totalBreak);
+      await db.batch([
+        {
+          sql: `UPDATE hrms_shifts
+                SET status = 'Logged Out', logout_at = datetime('now'), logout_ist = ?, total_break_seconds = ?, net_work_seconds = ?
+                WHERE id = ?`,
+          args: [ist, totalBreak, netWork, shiftId],
+        },
+        { sql: "UPDATE attendance_logs SET check_out_ist = ?, status = 'Completed' WHERE notes = ?", args: [ist, `HRMS Shift #${shiftId}`] },
+      ]);
+      return sendJSON(res, 200, { ok: true, logoutIst: ist, totalBreakSeconds: totalBreak, netWorkSeconds: netWork });
     }
 
     if (method === 'GET' && pathname === '/api/admin/hrms/export.csv') {

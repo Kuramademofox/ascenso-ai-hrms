@@ -1219,19 +1219,39 @@
         body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:26px;">No HRMS shift records yet. Grant HRMS access to a recruiter in Manage Users.</td></tr>';
         return;
       }
-      body.innerHTML = rows.map((s) => `
+      body.innerHTML = rows.map((s) => {
+        const liveBreak = Number(s.total_break_seconds || 0) + (s.status === 'On Break' ? Number(s.active_break_seconds || 0) : 0);
+        const netWork = s.status === 'Logged Out'
+          ? Number(s.net_work_seconds || 0)
+          : Math.max(0, Number(s.gross_seconds || 0) - liveBreak);
+        return `
         <tr>
           <td><strong>${Ascenso.escapeHtml(s.employee_name)}</strong><div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(s.email)}</div></td>
           <td>${Ascenso.escapeHtml(s.work_date)}</td>
           <td>${Ascenso.escapeHtml(s.login_ist)}</td>
           <td>${Ascenso.escapeHtml(s.logout_ist || 'Active')}</td>
-          <td><strong>${formatDuration(s.total_break_seconds)}</strong></td>
-          <td><strong>${formatDuration(s.status === 'Logged Out' ? s.net_work_seconds : Math.max(0, (s.gross_seconds || 0) - (s.total_break_seconds || 0)))}</strong></td>
+          <td><strong>${formatDuration(liveBreak)}</strong></td>
+          <td><strong>${formatDuration(netWork)}</strong></td>
           <td><span class="badge ${s.status === 'Working' ? 'badge-green' : (s.status === 'On Break' ? 'badge-amber' : 'badge-slate')}">${Ascenso.escapeHtml(s.status)}</span></td>
-          <td><button class="btn btn-outline-dark btn-sm" onclick="viewShiftBreaks(${s.id})">Breaks (${s.break_count || 0})</button></td>
-        </tr>
-      `).join('');
+          <td>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button class="btn btn-outline-dark btn-sm" onclick="viewShiftBreaks(${s.id})">Breaks (${s.break_count || 0})</button>
+              ${s.status !== 'Logged Out' ? `<button class="btn btn-danger-outline btn-sm" onclick="adminForceClockOut(${s.id})">Clock Out</button>` : ''}
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
     }
+    window.adminForceClockOut = async function (shiftId) {
+      if (!confirm('Force clock out this active shift now?')) return;
+      try {
+        await Ascenso.api(`/api/admin/hrms/shifts/${shiftId}/logout`, { method: 'POST' });
+        Ascenso.showToast('Shift clocked out (IST)!', 'success');
+        loadAll();
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    };
     document.getElementById('adminHrmsSearch').addEventListener('input', renderAdminHrmsTable);
     document.getElementById('refreshAdminHrmsBtn').addEventListener('click', async () => {
       const [h, l] = await Promise.all([
