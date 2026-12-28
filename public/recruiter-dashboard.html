@@ -838,26 +838,36 @@
           : allAssigned[0];
       }
       const defaultCompany = defaultCand ? (getLatestCompanyFor(defaultCand) || 'ASCENSO AI') : '';
-      const nameListHtml = (allAssigned || []).map((c) => `<option value="${Ascenso.escapeHtml(c.full_name)}">${Ascenso.escapeHtml(c.email)}</option>`).join('');
-      const emailListHtml = (allAssigned || []).map((c) => `<option value="${Ascenso.escapeHtml(c.email)}">${Ascenso.escapeHtml(c.full_name)}</option>`).join('');
+      const hasAssigned = Boolean(allAssigned && allAssigned.length > 0);
+      const isRecOnly = authState && authState.user && authState.user.role === 'recruiter';
+      const lockAssigned = Boolean(isRecOnly && hasAssigned && defaultCand);
+      const pillBarHtml = (hasAssigned && isRecOnly)
+        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+            <span style="font-size:0.74rem;font-weight:700;color:var(--text-muted);margin-right:2px;">Assigned:</span>
+            ${allAssigned.map((c) => `<button type="button" class="btn ${defaultCand && c.id === defaultCand.id ? 'btn-blue' : 'btn-outline-dark'} btn-sm ac-cand-pill" data-cid="${c.id}" style="padding:4px 10px;font-size:0.74rem;">${Ascenso.escapeHtml(c.full_name)}</button>`).join('')}
+            <button type="button" class="btn btn-outline-dark btn-sm" id="acNewCandToggle" style="padding:4px 10px;font-size:0.74rem;border-style:dashed;">+ New Candidate (Needs Admin Approval)</button>
+          </div>`
+        : '';
 
       openModal('Add Applicant (Recruiter Only)', `
         <form id="addCandForm">
+          ${pillBarHtml}
+          <div id="acApprovalHint" class="alert alert-info" style="font-size:0.78rem;padding:8px 12px;margin-bottom:12px;display:${lockAssigned ? 'none' : (isRecOnly ? 'block' : 'none')};">
+            New candidates added by recruiters are sent as <strong>Pending Admin Approval</strong>. Only Admin can accept &amp; assign candidates.
+          </div>
           <div class="form-row">
             <div class="form-group"><label class="form-label" for="acCompany">Company Name *</label><input id="acCompany" class="form-input" required value="${Ascenso.escapeHtml(defaultCompany)}" placeholder="e.g., Infosys / Client Name" /></div>
             <div class="form-group">
-              <label class="form-label" for="acName">Candidate Name *</label>
-              <input id="acName" list="assignedNameSuggestions" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.full_name || '')}" placeholder="Full name" autocomplete="off" />
-              <datalist id="assignedNameSuggestions">${nameListHtml}</datalist>
+              <label class="form-label" for="acName">Candidate Name * ${lockAssigned ? '<span id="acLockBadge" style="color:#4338ca;font-size:0.7rem;">(Locked — Admin Assigned)</span>' : '<span id="acLockBadge" style="color:#4338ca;font-size:0.7rem;"></span>'}</label>
+              <input id="acName" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.full_name || '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : ''} placeholder="Full name" autocomplete="off" />
             </div>
           </div>
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="acEmail">Email *</label>
-              <input id="acEmail" list="assignedEmailSuggestions" type="email" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.email || '')}" placeholder="candidate@gmail.com" autocomplete="off" />
-              <datalist id="assignedEmailSuggestions">${emailListHtml}</datalist>
+              <input id="acEmail" type="email" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.email || '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : ''} placeholder="candidate@gmail.com" autocomplete="off" />
             </div>
-            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" value="${Ascenso.escapeHtml(defaultCand?.phone || '')}" placeholder="+91 98765 43210" /></div>
+            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" value="${Ascenso.escapeHtml(defaultCand?.phone || '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : ''} placeholder="+91 98765 43210" /></div>
           </div>
           <div class="form-group">
             <label class="form-label" for="acJd">Job Description (JD) — Paste JD here to auto-fill Role, Location &amp; Experience</label>
@@ -899,26 +909,55 @@
       const jdHintEl = document.getElementById('jdParseHint');
       let acJdManuallyEdited = false;
 
-      // Quietly fill email/phone/company if the recruiter types/picks another assigned candidate name or email
       const acNameEl = document.getElementById('acName');
       const acEmailEl = document.getElementById('acEmail');
       const acPhoneEl = document.getElementById('acPhone');
       const acCompEl = document.getElementById('acCompany');
-      const syncFromAssigned = (cand) => {
-        if (!cand) return;
-        acNameEl.value = cand.full_name || '';
-        acEmailEl.value = cand.email || '';
-        acPhoneEl.value = cand.phone || '';
-        const latestComp = getLatestCompanyFor(cand);
-        if (latestComp) acCompEl.value = latestComp;
-      };
-      acNameEl.addEventListener('change', () => {
-        const hit = (allAssigned || []).find((c) => (c.full_name || '').toLowerCase() === acNameEl.value.trim().toLowerCase());
-        if (hit) syncFromAssigned(hit);
+      const acLockBadge = document.getElementById('acLockBadge');
+      const acHint = document.getElementById('acApprovalHint');
+
+      function setLockedFields(locked) {
+        [acNameEl, acEmailEl, acPhoneEl].forEach((el) => {
+          el.readOnly = locked;
+          el.style.background = locked ? '#f1f5f9' : '';
+          el.style.color = locked ? 'var(--indigo-950)' : '';
+          el.style.cursor = locked ? 'not-allowed' : '';
+        });
+        if (acLockBadge) acLockBadge.textContent = locked ? '(Locked — Admin Assigned)' : '';
+        if (acHint) acHint.style.display = (!locked && isRecOnly) ? 'block' : 'none';
+      }
+
+      document.querySelectorAll('.ac-cand-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = Number(btn.dataset.cid);
+          const cand = allAssigned.find((x) => x.id === cid);
+          if (!cand) return;
+          document.querySelectorAll('.ac-cand-pill').forEach((b) => {
+            b.classList.toggle('btn-blue', b === btn);
+            b.classList.toggle('btn-outline-dark', b !== btn);
+          });
+          document.getElementById('acNewCandToggle')?.classList.replace('btn-blue', 'btn-outline-dark');
+          acNameEl.value = cand.full_name || '';
+          acEmailEl.value = cand.email || '';
+          acPhoneEl.value = cand.phone || '';
+          acCompEl.value = getLatestCompanyFor(cand) || 'ASCENSO AI';
+          setLockedFields(true);
+        });
       });
-      acEmailEl.addEventListener('change', () => {
-        const hit = (allAssigned || []).find((c) => (c.email || '').toLowerCase() === acEmailEl.value.trim().toLowerCase());
-        if (hit) syncFromAssigned(hit);
+
+      document.getElementById('acNewCandToggle')?.addEventListener('click', (ev) => {
+        document.querySelectorAll('.ac-cand-pill').forEach((b) => {
+          b.classList.remove('btn-blue');
+          b.classList.add('btn-outline-dark');
+        });
+        ev.currentTarget.classList.remove('btn-outline-dark');
+        ev.currentTarget.classList.add('btn-blue');
+        acNameEl.value = '';
+        acEmailEl.value = '';
+        acPhoneEl.value = '';
+        acCompEl.value = '';
+        setLockedFields(false);
+        acNameEl.focus();
       });
 
       // Smart JD paste parser -> auto-fills Role, Location & Experience
@@ -1001,7 +1040,10 @@
               resumeBase64,
             },
           });
-          if (res.accountCreated && res.tempPassword) {
+          if (res.requiresAdminApproval) {
+            modal.classList.remove('open');
+            Ascenso.showToast(`Submitted! New candidate (${res.candidateEmail}) is Pending Admin Approval to accept & assign.`, 'info');
+          } else if (res.accountCreated && res.tempPassword) {
             openModal('Candidate Added & Account Created', `
               <div class="alert alert-success show">
                 <strong>${Ascenso.escapeHtml(res.candidateEmail)}</strong> wasn't in the database, so a Candidate Portal account was <strong>automatically created</strong> and synced with ATS score <strong>${res.atsScore}/100</strong>!

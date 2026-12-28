@@ -192,12 +192,23 @@
         <div class="card" style="margin-bottom:14px;padding:12px 16px;">
           <input type="search" id="approvalsSearch" class="form-input" placeholder="Search approval requests by name, email, or title..." />
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap" style="margin-bottom:28px;">
           <table>
             <thead>
               <tr><th>Name</th><th>Email</th><th>Phone</th><th>Title</th><th>Status</th><th>Requested</th><th>Decision</th></tr>
             </thead>
             <tbody id="approvalsBody"></tbody>
+          </table>
+        </div>
+
+        <h2 style="color:var(--indigo-950);font-size:1.3rem;margin:0 0 6px;">Candidate Approvals (Added by Recruiters)</h2>
+        <p style="font-size:0.84rem;color:var(--text-secondary);margin-bottom:12px;">Accept new recruiter-added candidates and assign them to a recruiter. Only Admin can assign candidates.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Candidate</th><th>Email</th><th>Phone</th><th>Added By</th><th>Status</th><th>Assign To</th><th>Decision</th></tr>
+            </thead>
+            <tbody id="candApprovalsBody"></tbody>
           </table>
         </div>
       </section>
@@ -474,6 +485,7 @@
     let expandedCandIds = new Set();
     let jobsCache = [];
     let approvalsCache = [];
+    let candApprovalsCache = [];
     let activityCache = { activeSessions: [], auditLogs: [] };
     let hrmsCache = { shifts: [], breaks: [] };
     let leavesCache = [];
@@ -529,11 +541,12 @@
       document.getElementById('adminName').textContent = authState.user.full_name;
       document.getElementById('adminTitle').textContent = authState.user.title || 'Administrator';
 
-      const [overview, jobsData, usersData, reqData, notifData, activityData, hrmsData, subData, candData, leavesData] = await Promise.all([
+      const [overview, jobsData, usersData, reqData, candReqData, notifData, activityData, hrmsData, subData, candData, leavesData] = await Promise.all([
         Ascenso.api('/api/admin/overview'),
         Ascenso.api('/api/admin/jobs'),
         Ascenso.api('/api/admin/users'),
         Ascenso.api('/api/admin/pending-recruiters'),
+        Ascenso.api('/api/admin/pending-candidates'),
         Ascenso.api('/api/admin/notifications'),
         Ascenso.api('/api/admin/activity'),
         Ascenso.api('/api/admin/hrms/shifts'),
@@ -545,6 +558,7 @@
       usersCache = usersData.users;
       jobsCache = jobsData.jobs;
       approvalsCache = reqData.requests;
+      candApprovalsCache = candReqData.requests || [];
       activityCache = activityData;
       hrmsCache = hrmsData;
       leavesCache = leavesData.leaves || [];
@@ -567,8 +581,9 @@
         srfEl.value = [...srfEl.options].some((o) => o.value === prev) ? prev : 'All';
       }
 
+      const totalPending = (overview.pendingRecruiters || 0) + (overview.pendingCandidates || 0);
       document.getElementById('ovOpenJobs').textContent = overview.openRoles;
-      document.getElementById('ovPending').textContent = overview.pendingRecruiters;
+      document.getElementById('ovPending').textContent = totalPending;
       document.getElementById('ovActiveSess').textContent = overview.activeSessionsCount;
       document.getElementById('ovStaff').textContent = (overview.recruiters || 0) + (overview.coAdmins || 0) + 1;
 
@@ -581,8 +596,8 @@
       renderAdminGlobalSearch();
 
       const badge = document.getElementById('pendingBadge');
-      badge.style.display = overview.pendingRecruiters > 0 ? 'inline-flex' : 'none';
-      badge.textContent = overview.pendingRecruiters;
+      badge.style.display = totalPending > 0 ? 'inline-flex' : 'none';
+      badge.textContent = totalPending;
 
       const notifEl = document.getElementById('notificationsList');
       if (!notifData.notifications.length) {
@@ -595,12 +610,13 @@
               ${n.is_read ? '' : '<span class="badge badge-orange" style="margin-left:6px;">New</span>'}
               <div style="font-size:0.8rem;color:var(--text-secondary);">${Ascenso.escapeHtml(n.message)}</div>
             </div>
-            ${n.type === 'recruiter_request' ? `<button type="button" class="btn btn-blue btn-sm" onclick="switchView('approvals')">Review &rarr;</button>` : (n.type === 'leave_request' ? `<button type="button" class="btn btn-blue btn-sm" onclick="switchView('hrms')">Review Leave &rarr;</button>` : '')}
+            ${(n.type === 'recruiter_request' || n.type === 'candidate_request') ? `<button type="button" class="btn btn-blue btn-sm" onclick="switchView('approvals')">Review &rarr;</button>` : (n.type === 'leave_request' ? `<button type="button" class="btn btn-blue btn-sm" onclick="switchView('hrms')">Review Leave &rarr;</button>` : '')}
           </div>
         `).join('');
       }
 
       renderApprovalsTable();
+      renderCandApprovalsTable();
       renderAdminJobsTable();
       renderAdminUsersTable();
 
@@ -632,7 +648,56 @@
         `).join('');
       }
     }
-    document.getElementById('approvalsSearch').addEventListener('input', renderApprovalsTable);
+    document.getElementById('approvalsSearch').addEventListener('input', () => { renderApprovalsTable(); renderCandApprovalsTable(); });
+
+    function renderCandApprovalsTable() {
+      const q = (document.getElementById('approvalsSearch')?.value || '').trim().toLowerCase();
+      const rows = q
+        ? candApprovalsCache.filter((c) => `${c.full_name} ${c.email} ${c.submitted_by_name || ''} ${c.approval_status}`.toLowerCase().includes(q))
+        : candApprovalsCache;
+      const body = document.getElementById('candApprovalsBody');
+      if (!body) return;
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">No pending candidate requests.</td></tr>';
+        return;
+      }
+      body.innerHTML = rows.map((c) => `
+        <tr>
+          <td><strong>${Ascenso.escapeHtml(c.full_name)}</strong></td>
+          <td>${Ascenso.escapeHtml(c.email)}</td>
+          <td>${Ascenso.escapeHtml(c.phone || '—')}</td>
+          <td>${Ascenso.escapeHtml(c.submitted_by_name || 'Recruiter')}</td>
+          <td><span class="badge ${c.approval_status === 'Pending' ? 'badge-amber' : 'badge-red'}">${Ascenso.escapeHtml(c.approval_status)}</span></td>
+          <td>
+            <select id="candApprAssign_${c.id}" class="form-select" style="width:auto;min-width:140px;padding:5px 8px;font-size:0.76rem;">
+              <option value="">— Unassigned —</option>
+              ${recruitersCache.map((r) => `<option value="${r.id}" ${Number(c.submitted_by_user_id) === Number(r.id) ? 'selected' : ''}>${Ascenso.escapeHtml(r.full_name)}</option>`).join('')}
+            </select>
+          </td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-blue btn-sm" onclick="decideCandidate(${c.id}, 'Approved')">Accept</button>
+              ${c.approval_status !== 'Rejected' ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="decideCandidate(${c.id}, 'Rejected')">Reject</button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    window.decideCandidate = async function (id, status) {
+      const assignSel = document.getElementById(`candApprAssign_${id}`);
+      const assignedRecruiterId = (status === 'Approved' && assignSel && assignSel.value) ? Number(assignSel.value) : null;
+      try {
+        await Ascenso.api(`/api/admin/candidates/${id}/approval`, {
+          method: 'PATCH',
+          body: { status, assignedRecruiterId },
+        });
+        Ascenso.showToast(status === 'Approved' ? 'Candidate accepted & assigned!' : 'Candidate rejected.', status === 'Approved' ? 'success' : 'info');
+        loadAll();
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    };
 
     function renderAdminJobsTable() {
       const q = (document.getElementById('adminJobSearch')?.value || '').trim().toLowerCase();

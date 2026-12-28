@@ -587,6 +587,12 @@ async function handleAPI(req, res, url) {
     if (user.role === 'recruiter' && user.approval_status === 'Rejected') {
       return sendJSON(res, 403, { error: 'Your recruiter access request was rejected by the Admin.' });
     }
+    if (user.role === 'candidate' && user.approval_status === 'Pending') {
+      return sendJSON(res, 403, { error: 'Your candidate profile is pending Admin approval. The Admin has been notified.' });
+    }
+    if (user.role === 'candidate' && user.approval_status === 'Rejected') {
+      return sendJSON(res, 403, { error: 'Your candidate profile was rejected by the Admin.' });
+    }
 
     if (user.two_fa_enabled) {
       const challengeToken = randomToken(24);
@@ -1132,12 +1138,13 @@ async function handleAPI(req, res, url) {
       const recruiters = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'recruiter' AND approval_status = 'Approved'").get()).c;
       const coAdmins = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'co_admin'").get()).c;
       const pendingRecruiters = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'recruiter' AND approval_status = 'Pending'").get()).c;
+      const pendingCandidates = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'candidate' AND approval_status = 'Pending'").get()).c;
       const candidates = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'candidate'").get()).c;
       const totalApps = (await db.prepare('SELECT COUNT(*) as c FROM applications').get()).c;
       const recruiterAddedApps = (await db.prepare('SELECT COUNT(*) as c FROM applications WHERE added_by_recruiter = 1').get()).c;
       const unreadNotifications = (await db.prepare("SELECT COUNT(*) as c FROM notifications WHERE recipient_role = 'admin' AND is_read = 0").get()).c;
       const activeSessionsCount = (await db.prepare('SELECT COUNT(*) as c FROM sessions').get()).c;
-      return sendJSON(res, 200, { openRoles, closedRoles, totalUsers, recruiters, coAdmins, pendingRecruiters, candidates, totalApps, recruiterAddedApps, unreadNotifications, activeSessionsCount });
+      return sendJSON(res, 200, { openRoles, closedRoles, totalUsers, recruiters, coAdmins, pendingRecruiters, pendingCandidates, candidates, totalApps, recruiterAddedApps, unreadNotifications, activeSessionsCount });
     }
 
     if (method === 'GET' && pathname === '/api/admin/activity') {
@@ -1197,6 +1204,42 @@ async function handleAPI(req, res, url) {
         ORDER BY CASE WHEN approval_status = 'Pending' THEN 0 ELSE 1 END, id DESC
       `).all();
       return sendJSON(res, 200, { requests });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/pending-candidates') {
+      const requests = await db.prepare(`
+        SELECT u.id, u.full_name, u.email, u.phone, u.title, u.approval_status, u.assigned_recruiter_id, u.created_at,
+               (SELECT r.full_name FROM applications a LEFT JOIN users r ON r.id = a.added_by_user_id WHERE a.user_id = u.id ORDER BY a.id ASC LIMIT 1) as submitted_by_name,
+               (SELECT a.added_by_user_id FROM applications a WHERE a.user_id = u.id ORDER BY a.id ASC LIMIT 1) as submitted_by_user_id
+        FROM users u
+        WHERE u.role = 'candidate' AND u.approval_status IN ('Pending', 'Rejected')
+        ORDER BY CASE WHEN u.approval_status = 'Pending' THEN 0 ELSE 1 END, u.id DESC
+      `).all();
+      return sendJSON(res, 200, { requests });
+    }
+
+    const candApprovalMatch = pathname.match(/^\/api\/admin\/candidates\/(\d+)\/approval$/);
+    if (method === 'PATCH' && candApprovalMatch) {
+      const targetId = Number(candApprovalMatch[1]);
+      const target = await db.prepare("SELECT id, full_name, email FROM users WHERE id = ? AND role = 'candidate'").get(targetId);
+      if (!target) return sendJSON(res, 404, { error: 'Candidate not found.' });
+      const body = await readJSONBody(req);
+      const nextStatus = body.status === 'Approved' ? 'Approved' : (body.status === 'Rejected' ? 'Rejected' : null);
+      if (!nextStatus) return sendJSON(res, 400, { error: 'Status must be Approved or Rejected.' });
+      const assignId = body.assignedRecruiterId ? Number(body.assignedRecruiterId) : null;
+      const assignedAt = (nextStatus === 'Approved' && assignId) ? new Date().toISOString().replace('T', ' ').slice(0, 19) : '';
+      if (nextStatus === 'Approved' && assignId) {
+        await db.batch([
+          { sql: 'UPDATE users SET approval_status = ?, assigned_recruiter_id = ?, assigned_at = ? WHERE id = ?', args: [nextStatus, assignId, assignedAt, targetId] },
+          { sql: 'UPDATE notifications SET is_read = 1 WHERE related_user_id = ?', args: [targetId] },
+        ]);
+      } else {
+        await db.batch([
+          { sql: 'UPDATE users SET approval_status = ? WHERE id = ?', args: [nextStatus, targetId] },
+          { sql: 'UPDATE notifications SET is_read = 1 WHERE related_user_id = ?', args: [targetId] },
+        ]);
+      }
+      return sendJSON(res, 200, { ok: true, status: nextStatus, assignedRecruiterId: assignId });
     }
 
     const approvalMatch = pathname.match(/^\/api\/admin\/users\/(\d+)\/approval$/);
@@ -1980,7 +2023,7 @@ async function handleAPI(req, res, url) {
       const atsInput = extractedResumeText || `${fullName} ${companyName} ${roleInput} ${location} ${experienceYears} years experience`;
       const atsResult = analyzeResume(atsInput, jdForAts, experienceYears);
 
-      const existingUser = await db.prepare('SELECT id, assigned_recruiter_id FROM users WHERE lower(email) = ?').get(email);
+      const existingUser = await db.prepare('SELECT id, full_name, email, phone, assigned_recruiter_id, approval_status FROM users WHERE lower(email) = ?').get(email);
       if (
         session.role === 'recruiter' &&
         existingUser &&
@@ -1989,29 +2032,55 @@ async function handleAPI(req, res, url) {
       ) {
         return sendJSON(res, 403, { error: 'This candidate is assigned to another recruiter.' });
       }
+      // Lock Name, Email & Phone server-side for existing Admin-assigned candidates
+      let effectiveName = fullName;
+      let effectiveEmail = email;
+      let effectivePhone = phone || '';
+      if (session.role === 'recruiter' && existingUser && existingUser.assigned_recruiter_id && Number(existingUser.assigned_recruiter_id) === Number(session.id)) {
+        effectiveName = existingUser.full_name;
+        effectiveEmail = existingUser.email.toLowerCase();
+        effectivePhone = existingUser.phone || phone || '';
+      }
+
       let linkedUserId = existingUser?.id || null;
       let accountCreated = false;
+      let requiresAdminApproval = false;
       let tempPassword = '';
 
       // Automatically create Candidate Portal account if not yet in database
+      // When a RECRUITER adds a brand-new candidate, mark it Pending until Admin accepts & assigns!
       if (!linkedUserId) {
+        const isRecruiterAdd = session.role === 'recruiter';
+        const initApproval = isRecruiterAdd ? 'Pending' : 'Approved';
         tempPassword = `Ascenso@${randomToken(3).toUpperCase()}`;
         const newUser = await db.prepare(`
           INSERT INTO users (full_name, email, password_hash, role, approval_status, title, phone, location, experience_years, linkedin_url)
-          VALUES (?, ?, ?, 'candidate', 'Approved', ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, 'candidate', ?, ?, ?, ?, ?, ?)
         `).run(
-          fullName,
-          email,
+          effectiveName,
+          effectiveEmail,
           hashPassword(tempPassword),
+          initApproval,
           roleInput || job?.title || 'Candidate',
-          phone || '',
+          effectivePhone,
           location,
           experienceYears,
           linkedinUrl
         );
         linkedUserId = newUser.lastInsertRowid;
         accountCreated = true;
-        console.log(`[AUTO CANDIDATE ACCOUNT] Created ${email} (role: candidate) via recruiter add.`);
+        requiresAdminApproval = isRecruiterAdd;
+        if (isRecruiterAdd) {
+          await db.prepare(`
+            INSERT INTO notifications (recipient_role, type, title, message, related_user_id)
+            VALUES ('admin', 'candidate_request', ?, ?, ?)
+          `).run(
+            `New Candidate Request: ${effectiveName}`,
+            `${session.full_name} added a new candidate (${effectiveName}, ${effectiveEmail}). Approve in Approvals to activate & assign.`,
+            linkedUserId
+          );
+        }
+        console.log(`[AUTO CANDIDATE ACCOUNT] Created ${effectiveEmail} (${initApproval}) via recruiter add.`);
       }
 
       const resumeDataBase64 = body.resumeBase64 ? String(body.resumeBase64).slice(0, 4 * 1024 * 1024) : '';
@@ -2024,7 +2093,7 @@ async function handleAPI(req, res, url) {
           ats_score, ats_breakdown_json, status, added_by_recruiter, added_by_user_id, custom_role, custom_jd
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
       `).run(
-        job ? job.id : null, linkedUserId, fullName, email, phone || '—', experienceYears,
+        job ? job.id : null, linkedUserId, effectiveName, effectiveEmail, effectivePhone || '—', experienceYears,
         companyName, location, noticePeriod, expectedCtc, workMode,
         linkedinUrl, '', uploaded.originalName, uploaded.storedName, extractedResumeText, resumeDataBase64,
         atsResult.totalScore,
@@ -2047,8 +2116,9 @@ async function handleAPI(req, res, url) {
         parseMethod,
         linkedToAccount: true,
         accountCreated,
-        tempPassword: accountCreated ? tempPassword : null,
-        candidateEmail: email,
+        requiresAdminApproval,
+        tempPassword: (accountCreated && !requiresAdminApproval) ? tempPassword : null,
+        candidateEmail: effectiveEmail,
       });
     }
 
