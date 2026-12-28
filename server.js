@@ -369,6 +369,37 @@ function serveStaticFile(req, res, pathname) {
   fs.createReadStream(resolved).pipe(res);
 }
 
+// Strict per-recruiter visibility:
+// - If the candidate is assigned to a recruiter -> ONLY that assigned recruiter sees their applications.
+// - If the candidate is unassigned -> ONLY the recruiter who added the application sees it.
+// - Admin / Co-Admin see everything.
+const RECRUITER_APP_SCOPE_SQL = `(
+  EXISTS (
+    SELECT 1 FROM users u
+    WHERE (u.id = a.user_id OR lower(u.email) = lower(a.email))
+      AND u.assigned_recruiter_id = ?
+  )
+  OR (
+    a.added_by_user_id = ?
+    AND NOT EXISTS (
+      SELECT 1 FROM users u
+      WHERE (u.id = a.user_id OR lower(u.email) = lower(a.email))
+        AND u.assigned_recruiter_id IS NOT NULL
+        AND u.assigned_recruiter_id != ?
+    )
+  )
+)`;
+
+async function canRecruiterAccessApp(session, appId) {
+  if (session.role === 'admin' || session.role === 'co_admin') return true;
+  if (session.role !== 'recruiter') return false;
+  const row = await db.prepare(`
+    SELECT a.id FROM applications a
+    WHERE a.id = ? AND ${RECRUITER_APP_SCOPE_SQL}
+  `).get(appId, session.id, session.id, session.id);
+  return Boolean(row);
+}
+
 async function handleAPI(req, res, url) {
   await initDb();
   const { pathname, searchParams } = url;
@@ -921,7 +952,10 @@ async function handleAPI(req, res, url) {
       WHERE a.id = ?
     `).get(appId);
     if (!app) return sendJSON(res, 404, { error: 'Application not found.' });
-    if (session.role !== 'recruiter' && session.role !== 'admin' && session.role !== 'co_admin' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
+    const isElevated = session.role === 'admin' || session.role === 'co_admin';
+    const isOwner = app.user_id === session.id || app.email.toLowerCase() === session.email.toLowerCase();
+    const isAllowedRec = session.role === 'recruiter' && await canRecruiterAccessApp(session, app.id);
+    if (!isElevated && !isOwner && !isAllowedRec) {
       return sendJSON(res, 403, { error: 'Access denied.' });
     }
 
@@ -974,7 +1008,10 @@ async function handleAPI(req, res, url) {
     const appId = Number(resumeMatch[1]);
     const app = await db.prepare('SELECT * FROM applications WHERE id = ?').get(appId);
     if (!app || !app.resume_stored_name) return sendJSON(res, 404, { error: 'Resume file not found.' });
-    if (session.role !== 'recruiter' && session.role !== 'admin' && session.role !== 'co_admin' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
+    const isElevated = session.role === 'admin' || session.role === 'co_admin';
+    const isOwner = app.user_id === session.id || app.email.toLowerCase() === session.email.toLowerCase();
+    const isAllowedRec = session.role === 'recruiter' && await canRecruiterAccessApp(session, app.id);
+    if (!isElevated && !isOwner && !isAllowedRec) {
       return sendJSON(res, 403, { error: 'Access denied.' });
     }
     const ext = path.extname(app.resume_original_name || app.resume_stored_name || '').toLowerCase();
@@ -1817,26 +1854,55 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/recruiter/overview') {
-      const openRoles = (await db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Open'").get()).c;
-      const totalApps = (await db.prepare('SELECT COUNT(*) as c FROM applications').get()).c;
-      const shortlisted = (await db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'Shortlisted'").get()).c;
-      const interviews = (await db.prepare("SELECT COUNT(*) as c FROM applications WHERE status = 'Interview'").get()).c;
-      const recent = await db.prepare(`
-        SELECT a.id, a.full_name, a.email, a.ats_score, a.status, a.applied_at, a.experience_years,
-               COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
-               CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code
-        FROM applications a
-        LEFT JOIN jobs j ON j.id = a.job_id
-        ORDER BY a.id DESC LIMIT 8
-      `).all();
-      return sendJSON(res, 200, { openRoles, totalApps, shortlisted, interviews, recent });
+      const isElevated = session.role === 'admin' || session.role === 'co_admin';
+      const todayIst = getTodayISTDate();
+      const scopeWhere = isElevated ? 'WHERE 1=1' : `WHERE ${RECRUITER_APP_SCOPE_SQL}`;
+      const scopeArgs = isElevated ? [] : [session.id, session.id, session.id];
+
+      const [todayRes, totalRes, shortRes, intRes, recentRes] = await db.batch([
+        {
+          sql: `SELECT COUNT(*) as c FROM applications a ${scopeWhere} AND date(a.applied_at, '+5 hours', '+30 minutes') = ?`,
+          args: [...scopeArgs, todayIst],
+        },
+        {
+          sql: `SELECT COUNT(*) as c FROM applications a ${scopeWhere}`,
+          args: [...scopeArgs],
+        },
+        {
+          sql: `SELECT COUNT(*) as c FROM applications a ${scopeWhere} AND a.status = 'Shortlisted'`,
+          args: [...scopeArgs],
+        },
+        {
+          sql: `SELECT COUNT(*) as c FROM applications a ${scopeWhere} AND a.status = 'Interview'`,
+          args: [...scopeArgs],
+        },
+        {
+          sql: `SELECT a.id, a.full_name, a.email, a.ats_score, a.status, a.applied_at, a.experience_years,
+                       COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+                       CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code
+                FROM applications a
+                LEFT JOIN jobs j ON j.id = a.job_id
+                ${scopeWhere}
+                ORDER BY a.id DESC LIMIT 8`,
+          args: [...scopeArgs],
+        },
+      ]);
+      return sendJSON(res, 200, {
+        todayApps: Number(todayRes.rows[0]?.c || 0),
+        totalApps: Number(totalRes.rows[0]?.c || 0),
+        shortlisted: Number(shortRes.rows[0]?.c || 0),
+        interviews: Number(intRes.rows[0]?.c || 0),
+        recent: recentRes.rows,
+        todayIst,
+      });
     }
 
     if (method === 'GET' && pathname === '/api/recruiter/applications') {
       const statusFilter = searchParams.get('status') || '';
       const jobId = searchParams.get('jobId') || '';
-      // Display ONLY candidates added by a recruiter
-      let rows = await db.prepare(`
+      const isElevated = session.role === 'admin' || session.role === 'co_admin';
+      // Strictly isolate per recruiter: only assigned candidates' applications or own unassigned submissions
+      const querySql = `
         SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
                CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
                COALESCE(j.department, 'Client / Marketing') as department,
@@ -1847,9 +1913,12 @@ async function handleAPI(req, res, url) {
                CASE WHEN a.user_id IS NOT NULL OR EXISTS(SELECT 1 FROM users u WHERE lower(u.email) = lower(a.email)) THEN 1 ELSE 0 END as candidate_registered
         FROM applications a
         LEFT JOIN jobs j ON j.id = a.job_id
-        WHERE a.added_by_recruiter = 1
+        WHERE a.added_by_recruiter = 1 ${isElevated ? '' : `AND ${RECRUITER_APP_SCOPE_SQL}`}
         ORDER BY a.id DESC
-      `).all();
+      `;
+      let rows = isElevated
+        ? await db.prepare(querySql).all()
+        : await db.prepare(querySql).all(session.id, session.id, session.id);
       if (statusFilter && statusFilter !== 'All') rows = rows.filter((r) => r.status === statusFilter);
       if (jobId && jobId !== 'All') rows = rows.filter((r) => String(r.job_id) === jobId);
       return sendJSON(res, 200, { applications: rows });
@@ -1905,7 +1974,16 @@ async function handleAPI(req, res, url) {
       const atsInput = extractedResumeText || `${fullName} ${companyName} ${roleInput} ${location} ${experienceYears} years experience`;
       const atsResult = analyzeResume(atsInput, jdForAts, experienceYears);
 
-      let linkedUserId = (await db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email))?.id || null;
+      const existingUser = await db.prepare('SELECT id, assigned_recruiter_id FROM users WHERE lower(email) = ?').get(email);
+      if (
+        session.role === 'recruiter' &&
+        existingUser &&
+        existingUser.assigned_recruiter_id &&
+        Number(existingUser.assigned_recruiter_id) !== Number(session.id)
+      ) {
+        return sendJSON(res, 403, { error: 'This candidate is assigned to another recruiter.' });
+      }
+      let linkedUserId = existingUser?.id || null;
       let accountCreated = false;
       let tempPassword = '';
 
@@ -1970,18 +2048,26 @@ async function handleAPI(req, res, url) {
 
     const delAppMatch = pathname.match(/^\/api\/recruiter\/applications\/(\d+)$/);
     if (method === 'DELETE' && delAppMatch) {
-      await db.prepare('DELETE FROM applications WHERE id = ?').run(Number(delAppMatch[1]));
+      const appId = Number(delAppMatch[1]);
+      if (!await canRecruiterAccessApp(session, appId)) {
+        return sendJSON(res, 403, { error: 'You can only delete applications for your own or assigned candidates.' });
+      }
+      await db.prepare('DELETE FROM applications WHERE id = ?').run(appId);
       return sendJSON(res, 200, { ok: true });
     }
 
     const statusMatch = pathname.match(/^\/api\/recruiter\/applications\/(\d+)\/status$/);
     if (method === 'PATCH' && statusMatch) {
+      const appId = Number(statusMatch[1]);
+      if (!await canRecruiterAccessApp(session, appId)) {
+        return sendJSON(res, 403, { error: 'You can only update status for your own or assigned candidates.' });
+      }
       const body = await readJSONBody(req);
       const allowed = new Set(['Applied', 'Shortlisted', 'Interview', 'Offered', 'Rejected']);
       if (!allowed.has(body.status)) return sendJSON(res, 400, { error: 'Invalid status value.' });
       await db.prepare("UPDATE applications SET status = ?, updated_at = datetime('now') WHERE id = ?").run(
         body.status,
-        Number(statusMatch[1])
+        appId
       );
       return sendJSON(res, 200, { ok: true, status: body.status });
     }
@@ -1989,6 +2075,9 @@ async function handleAPI(req, res, url) {
     if (method === 'POST' && pathname === '/api/recruiter/interviews') {
       const body = await readJSONBody(req);
       const appId = Number(body.applicationId);
+      if (appId && !await canRecruiterAccessApp(session, appId)) {
+        return sendJSON(res, 403, { error: 'You can only schedule interviews for your own or assigned candidates.' });
+      }
       const scheduled = String(body.scheduledForIst || '').trim();
       const roundName = String(body.roundName || 'Technical Round').trim();
       const mode = String(body.meetingMode || 'Google Meet').trim();
@@ -2012,7 +2101,15 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/recruiter/attendance') {
-      const logs = await db.prepare('SELECT * FROM attendance_logs ORDER BY id DESC').all();
+      const isElevated = session.role === 'admin' || session.role === 'co_admin';
+      const logs = isElevated
+        ? await db.prepare('SELECT * FROM attendance_logs ORDER BY id DESC').all()
+        : await db.prepare(`
+            SELECT * FROM attendance_logs
+            WHERE lower(employee_name) = lower(?)
+               OR notes IN (SELECT 'HRMS Shift #' || id FROM hrms_shifts WHERE user_id = ?)
+            ORDER BY id DESC
+          `).all(session.full_name, session.id);
       return sendJSON(res, 200, { logs, istNow: getCurrentISTString(), today: getTodayISTDate() });
     }
 
@@ -2040,7 +2137,8 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/recruiter/export/applications.csv') {
-      const rows = await db.prepare(`
+      const isElevated = session.role === 'admin' || session.role === 'co_admin';
+      const sql = `
         SELECT a.id, a.current_company, a.full_name,
                COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as title,
                a.ats_score, a.current_location,
@@ -2048,9 +2146,12 @@ async function handleAPI(req, res, url) {
                a.email, a.phone, a.experience_years, a.notice_period, a.expected_ctc, a.applied_at
         FROM applications a
         LEFT JOIN jobs j ON j.id = a.job_id
-        WHERE a.added_by_recruiter = 1
+        WHERE a.added_by_recruiter = 1 ${isElevated ? '' : `AND ${RECRUITER_APP_SCOPE_SQL}`}
         ORDER BY a.id DESC
-      `).all();
+      `;
+      const rows = isElevated
+        ? await db.prepare(sql).all()
+        : await db.prepare(sql).all(session.id, session.id, session.id);
       return sendCSV(res, 'ascenso_recruiter_candidates.csv', [
         ['ID', 'Company Name', 'Candidate Name', 'Role', 'ATS Score', 'Location', 'JD', 'Status', 'Email', 'Phone', 'Exp (Yrs)', 'Notice Period', 'Expected CTC', 'Added At'],
         ...rows.map((r) => [
@@ -2061,7 +2162,15 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/recruiter/export/attendance.csv') {
-      const rows = await db.prepare('SELECT * FROM attendance_logs ORDER BY id DESC').all();
+      const isElevated = session.role === 'admin' || session.role === 'co_admin';
+      const rows = isElevated
+        ? await db.prepare('SELECT * FROM attendance_logs ORDER BY id DESC').all()
+        : await db.prepare(`
+            SELECT * FROM attendance_logs
+            WHERE lower(employee_name) = lower(?)
+               OR notes IN (SELECT 'HRMS Shift #' || id FROM hrms_shifts WHERE user_id = ?)
+            ORDER BY id DESC
+          `).all(session.full_name, session.id);
       return sendCSV(res, 'ascenso_attendance_ist.csv', [
         ['ID', 'Employee', 'Department', 'Date', 'Check In (IST)', 'Check Out (IST)', 'Status', 'Notes'],
         ...rows.map((r) => [r.id, r.employee_name, r.department, r.work_date, r.check_in_ist, r.check_out_ist, r.status, r.notes]),

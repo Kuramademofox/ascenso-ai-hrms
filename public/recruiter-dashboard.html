@@ -129,7 +129,7 @@
         <div class="page-head">
           <div>
             <h1>Recruitment Overview</h1>
-            <p>Real-time hiring pipeline and open requisitions summary for ASCENSO AI PVT LIMITED.</p>
+            <p>Your assigned candidates and hiring pipeline summary (IST) for ASCENSO AI PVT LIMITED.</p>
           </div>
           <a href="/api/recruiter/export/applications.csv" class="btn btn-outline-dark btn-sm">Export Applications CSV</a>
         </div>
@@ -140,7 +140,7 @@
         </div>
 
         <div class="kpi-grid">
-          <div class="kpi-card"><div class="kpi-label">Open Roles</div><div class="kpi-val" id="ovOpenRoles">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Today Applications</div><div class="kpi-val" id="ovTodayApps">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Total Applications</div><div class="kpi-val blue" id="ovTotalApps">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Shortlisted</div><div class="kpi-val" id="ovShortlisted">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Interviews</div><div class="kpi-val orange" id="ovInterviews">0</div></div>
@@ -374,7 +374,7 @@
       allJobs = jobsData.jobs;
       allAssigned = assignedData.candidates || [];
 
-      document.getElementById('ovOpenRoles').textContent = overview.openRoles;
+      document.getElementById('ovTodayApps').textContent = overview.todayApps ?? 0;
       document.getElementById('ovTotalApps').textContent = overview.totalApps;
       document.getElementById('ovShortlisted').textContent = overview.shortlisted;
       document.getElementById('ovInterviews').textContent = overview.interviews;
