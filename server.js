@@ -24,6 +24,7 @@ const {
 } = require('./lib/auth');
 const { analyzeResume } = require('./lib/ats');
 const { extractTextFromBuffer, extractTextFromFile } = require('./lib/resumeParser');
+const { getNotifyEmail, sendResumeEmail, sendOtpEmail } = require('./lib/mailer');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -639,13 +640,20 @@ async function handleAPI(req, res, url) {
         VALUES (?, ?, ?, ?)
       `).run(user.id, sha256(challengeToken), sha256(emailOtp), expiresAt);
 
-      console.log(`[2FA OTP] ${user.email} -> Email OTP: ${emailOtp} (valid 10 min)`);
+      const otpMail = await sendOtpEmail(
+        user.email,
+        'Your ASCENSO AI 2FA Login Code',
+        'Two-Step Verification Code',
+        emailOtp,
+        'Enter this 6-digit code to finish signing in. It expires in 10 minutes.'
+      );
+      console.log(`[2FA OTP] ${user.email} -> Email OTP generated (sent=${otpMail.sent})`);
       return sendJSON(res, 200, {
         requires2FA: true,
         challengeToken,
         email: user.email,
-        // Exposed only when SMTP isn't configured so local testing works seamlessly
-        devEmailOtp: process.env.SMTP_HOST ? undefined : emailOtp,
+        // Exposed only when email delivery isn't configured/active so local testing works seamlessly
+        devEmailOtp: otpMail.sent ? undefined : emailOtp,
       });
     }
 
@@ -782,8 +790,15 @@ async function handleAPI(req, res, url) {
         sha256(otp),
         expiresAt
       );
-      console.log(`[PASSWORD RESET OTP] ${user.email} -> ${otp} (valid 15 min)`);
-      if (!process.env.SMTP_HOST) devResetCode = otp;
+      const mailRes = await sendOtpEmail(
+        user.email,
+        'Reset Your ASCENSO AI Password',
+        'Password Reset Code',
+        otp,
+        'Use this 6-digit code to reset your password. It expires in 15 minutes.'
+      );
+      console.log(`[PASSWORD RESET OTP] ${user.email} -> generated (sent=${mailRes.sent})`);
+      if (!mailRes.sent) devResetCode = otp;
     }
     return sendJSON(res, 200, {
       message: 'If that email exists in our database, a 6-digit password reset code has been generated.',
@@ -948,6 +963,28 @@ async function handleAPI(req, res, url) {
     const atsInput = extractedResumeText || `${fullName} ${currentCompany} ${coverNote} ${experienceYears} years experience`;
     const atsResult = analyzeResume(atsInput, job.description, experienceYears);
 
+    // Forward resume directly to ascensolahari@gmail.com; skip Turso binary blob storage once delivered!
+    let emailedResult = { sent: false, to: getNotifyEmail() };
+    if (body.resumeBase64 && body.resumeFileName) {
+      emailedResult = await sendResumeEmail({
+        companyName: currentCompany,
+        fullName,
+        email,
+        phone,
+        roleTitle: job.title,
+        location: currentLocation || job.location,
+        experienceYears,
+        atsScore: atsResult.totalScore,
+        submittedBy: 'Public Careers Page',
+        jd: job.description,
+        resumeFileName: uploaded.originalName || body.resumeFileName,
+        resumeBase64: body.resumeBase64,
+      });
+      if (emailedResult.sent) {
+        resumeDataBase64 = '';
+      }
+    }
+
     const linkedUserId = session
       ? session.id
       : ((await db.prepare('SELECT id FROM users WHERE email = ?').get(email))?.id || null);
@@ -977,6 +1014,8 @@ async function handleAPI(req, res, url) {
       jobTitle: job.title,
       jobCode: job.job_code,
       atsScore: atsResult.totalScore,
+      emailedTo: emailedResult.sent ? emailedResult.to : null,
+      storedInDb: Boolean(resumeDataBase64),
       parseMethod,
       ats: atsResult,
     });
@@ -1043,7 +1082,8 @@ async function handleAPI(req, res, url) {
       hasFile,
       canInlinePdf: hasFile && ext === '.pdf',
       canInlineImage: hasFile && ['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext),
-      textContent,
+      textContent: textContent || (!hasFile && app.resume_original_name ? `Resume file "${app.resume_original_name}" was emailed directly to ${getNotifyEmail()} and is not stored as a binary file in Turso.` : ''),
+      emailedTo: (!hasFile && app.resume_original_name) ? getNotifyEmail() : null,
       inlineUrl: hasFile ? `/api/applications/${app.id}/resume?inline=1` : null,
       downloadUrl: hasFile ? `/api/applications/${app.id}/resume` : null,
     });
@@ -2187,7 +2227,27 @@ async function handleAPI(req, res, url) {
         console.log(`[AUTO CANDIDATE ACCOUNT] Created ${effectiveEmail} (${initApproval}) via recruiter add.`);
       }
 
-      const resumeDataBase64 = body.resumeBase64 ? String(body.resumeBase64).slice(0, 4 * 1024 * 1024) : '';
+      // Forward resume directly to ascensolahari@gmail.com; do NOT store binary blob in Turso once delivered!
+      let emailedResult = { sent: false, to: getNotifyEmail() };
+      if (body.resumeBase64 && body.resumeFileName) {
+        emailedResult = await sendResumeEmail({
+          companyName,
+          fullName: effectiveName,
+          email: effectiveEmail,
+          phone: effectivePhone,
+          roleTitle: customRole || job?.title || roleInput,
+          location,
+          experienceYears,
+          atsScore: atsResult.totalScore,
+          submittedBy: `${session.full_name} (${session.email})`,
+          jd: jdForAts,
+          resumeFileName: uploaded.originalName || body.resumeFileName,
+          resumeBase64: body.resumeBase64,
+        });
+      }
+      const resumeDataBase64 = (body.resumeBase64 && !emailedResult.sent)
+        ? String(body.resumeBase64).slice(0, 4 * 1024 * 1024)
+        : '';
 
       const result = await db.prepare(`
         INSERT INTO applications (
@@ -2217,6 +2277,8 @@ async function handleAPI(req, res, url) {
         id: result.lastInsertRowid,
         roleTitle: customRole || job?.title || roleInput,
         atsScore: atsResult.totalScore,
+        emailedTo: emailedResult.sent ? emailedResult.to : null,
+        storedInDb: Boolean(resumeDataBase64),
         parseMethod,
         linkedToAccount: true,
         accountCreated,
