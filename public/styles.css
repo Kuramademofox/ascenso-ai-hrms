@@ -260,7 +260,7 @@ button, input, select, textarea { font-family: inherit; }
 
 /* ---------- Tables ---------- */
 .table-wrap {
-  width: 100%; overflow-x: auto; background: var(--white);
+  width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; background: var(--white);
   border: 1px solid var(--border); border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
 }
@@ -520,4 +520,6 @@ tbody tr:hover { background: #faf5ff; }
   .kpi-val { font-size: 1.65rem; }
   .header-actions { gap: 6px; }
   .header-actions .btn { padding: 7px 10px; font-size: 0.74rem; }
+  .form-input, .form-select, .form-textarea { min-width: 0 !important; max-width: 100%; }
+  .page-head > div { width: 100%; }
 }
