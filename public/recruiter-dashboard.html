@@ -203,6 +203,7 @@
           <table>
             <thead>
               <tr>
+                <th>Date</th>
                 <th>Company Name</th>
                 <th>Candidate Name</th>
                 <th>Role</th>
@@ -434,7 +435,7 @@
           </div>
           <form class="card" id="applyLeaveForm" style="margin-bottom:18px;">
             <h3 style="color:var(--indigo-950);margin-bottom:12px;">+ Apply for Leave</h3>
-            <div class="form-row" style="grid-template-columns:1.2fr 1fr 1fr auto;align-items:end;">
+            <div class="form-row-leave">
               <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" for="lvType">Leave Type</label>
                 <select id="lvType" class="form-select">
@@ -763,12 +764,13 @@
       if (countEl) countEl.textContent = `${rows.length} candidate${rows.length === 1 ? '' : 's'}`;
 
       if (!pageRows.length) {
-        document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:32px;">No matching recruiter-added candidates found. Click <strong>+ Add Candidate</strong> above to add one.</td></tr>`;
+        document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:32px;">No matching recruiter-added candidates found. Click <strong>+ Add Candidate</strong> above to add one.</td></tr>`;
         document.getElementById('recPagination').innerHTML = '';
         return;
       }
       document.getElementById('recAppsBody').innerHTML = pageRows.map((a) => `
         <tr>
+          <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);"><strong>${Ascenso.formatDate(a.applied_at)}</strong></td>
           <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
           <td>
             <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
@@ -826,19 +828,43 @@
 
     document.getElementById('addCandidateBtn').addEventListener('click', () => {
       const roleSuggestions = allJobs.map((j) => `<option value="${Ascenso.escapeHtml(j.title)}">${Ascenso.escapeHtml(j.job_code)}</option>`).join('');
+      const hasAssigned = allAssigned && allAssigned.length > 0;
+      const defaultCand = hasAssigned ? allAssigned[0] : null;
+      const getLatestCompanyFor = (cand) => {
+        if (!cand) return '';
+        const prevApp = allApps.find((a) => a.email && a.email.toLowerCase() === (cand.email || '').toLowerCase() && a.current_company);
+        return prevApp ? prevApp.current_company : '';
+      };
+      const defaultCompany = defaultCand ? (getLatestCompanyFor(defaultCand) || 'ASCENSO AI') : '';
+      const assignedPickerHtml = hasAssigned
+        ? `<div class="form-group" style="background:linear-gradient(135deg,#eef2ff,#fdf2f8);border:1px solid #c7d2fe;border-radius:10px;padding:10px 12px;margin-bottom:14px;">
+            <label class="form-label" for="acAssignedPick" style="margin-bottom:4px;">Assigned Candidate (Auto-fills Name, Company, Email &amp; Phone)</label>
+            <select id="acAssignedPick" class="form-select">
+              ${allAssigned.map((c, idx) => `<option value="${c.id}" ${idx === 0 ? 'selected' : ''}>${Ascenso.escapeHtml(c.full_name)} (${Ascenso.escapeHtml(c.email)})</option>`).join('')}
+              <option value="">— Enter Different Candidate Manually —</option>
+            </select>
+          </div>`
+        : '';
+
       openModal('Add Candidate (Recruiter Only)', `
         <form id="addCandForm">
+          ${assignedPickerHtml}
           <div class="form-row">
-            <div class="form-group"><label class="form-label" for="acCompany">Company Name *</label><input id="acCompany" class="form-input" required placeholder="e.g., Infosys / Ascenso Client" /></div>
-            <div class="form-group"><label class="form-label" for="acName">Candidate Name *</label><input id="acName" class="form-input" required placeholder="Full name" /></div>
+            <div class="form-group"><label class="form-label" for="acCompany">Company Name *</label><input id="acCompany" class="form-input" required value="${Ascenso.escapeHtml(defaultCompany)}" placeholder="e.g., Infosys / Ascenso Client" /></div>
+            <div class="form-group"><label class="form-label" for="acName">Candidate Name *</label><input id="acName" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.full_name || '')}" placeholder="Full name" /></div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label class="form-label" for="acEmail">Email *</label><input id="acEmail" type="email" class="form-input" required placeholder="candidate@gmail.com" /></div>
-            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" placeholder="+91 98765 43210" /></div>
+            <div class="form-group"><label class="form-label" for="acEmail">Email *</label><input id="acEmail" type="email" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.email || '')}" placeholder="candidate@gmail.com" /></div>
+            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" value="${Ascenso.escapeHtml(defaultCand?.phone || '')}" placeholder="+91 98765 43210" /></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="acJd">Job Description (JD) — Paste JD here to auto-fill Role, Location &amp; Experience</label>
+            <textarea id="acJd" class="form-textarea" style="min-height:92px;" placeholder="Paste full Job Description here (Role, Location, and Years of Experience will auto-fill below)..."></textarea>
+            <div id="jdParseHint" class="form-hint" style="color:#059669;font-weight:700;display:none;"></div>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="acRole">Role (Type any role or pick suggestion) *</label>
+              <label class="form-label" for="acRole">Role (auto-filled from JD or editable) *</label>
               <input id="acRole" list="roleSuggestions" class="form-input" required placeholder="e.g., Java Full-Stack Developer" autocomplete="off" />
               <datalist id="roleSuggestions">${roleSuggestions}</datalist>
             </div>
@@ -856,19 +882,77 @@
               <span class="file-name" id="acResumeName">No file chosen</span>
             </div>
           </div>
-          <div class="form-group">
-            <label class="form-label" for="acJd">JD Override (optional — defaults to selected role's JD)</label>
-            <textarea id="acJd" class="form-textarea" style="min-height:80px;" placeholder="Paste client-specific JD here if different from role description..."></textarea>
-          </div>
           <button type="submit" class="btn btn-orange btn-block" id="acSubmitBtn">Add Candidate &amp; Compute ATS Score</button>
         </form>
       `, true);
 
       let acFile = null;
       const acRoleEl = document.getElementById('acRole');
+      const acLocEl = document.getElementById('acLoc');
+      const acExpEl = document.getElementById('acExp');
       const acJdEl = document.getElementById('acJd');
+      const jdHintEl = document.getElementById('jdParseHint');
       let acJdManuallyEdited = false;
-      acJdEl.addEventListener('input', () => { acJdManuallyEdited = acJdEl.value.trim().length > 0; });
+
+      // Auto-fill Candidate Name, Company Name, Email, Phone when picking an assigned candidate
+      const pickEl = document.getElementById('acAssignedPick');
+      if (pickEl) {
+        pickEl.addEventListener('change', () => {
+          const cid = Number(pickEl.value);
+          const cand = cid ? allAssigned.find((x) => x.id === cid) : null;
+          if (cand) {
+            document.getElementById('acName').value = cand.full_name || '';
+            document.getElementById('acEmail').value = cand.email || '';
+            document.getElementById('acPhone').value = cand.phone || '';
+            document.getElementById('acCompany').value = getLatestCompanyFor(cand) || 'ASCENSO AI';
+          } else {
+            document.getElementById('acName').value = '';
+            document.getElementById('acEmail').value = '';
+            document.getElementById('acPhone').value = '';
+            document.getElementById('acCompany').value = '';
+          }
+        });
+      }
+
+      // Smart JD paste parser -> auto-fills Role, Location & Experience
+      function applyParsedJd() {
+        const raw = acJdEl.value.trim();
+        if (!raw) {
+          jdHintEl.style.display = 'none';
+          acJdManuallyEdited = false;
+          return;
+        }
+        acJdManuallyEdited = true;
+        const parsed = Ascenso.parseJdDetails(raw);
+        const updated = [];
+        if (parsed.role) {
+          acRoleEl.value = parsed.role;
+          updated.push(`Role: ${parsed.role}`);
+        }
+        if (parsed.location) {
+          acLocEl.value = parsed.location + (parsed.workMode && !parsed.location.toLowerCase().includes(parsed.workMode.toLowerCase()) ? ` (${parsed.workMode})` : '');
+          updated.push(`Loc: ${acLocEl.value}`);
+        } else if (parsed.workMode && !acLocEl.value.trim()) {
+          acLocEl.value = parsed.workMode;
+          updated.push(`Loc: ${parsed.workMode}`);
+        }
+        if (parsed.experienceYears !== null) {
+          acExpEl.value = String(parsed.experienceYears);
+          updated.push(`Exp: ${parsed.experienceYears} yrs`);
+        }
+        if (updated.length) {
+          jdHintEl.textContent = `Auto-filled from JD → ${updated.join(' • ')}`;
+          jdHintEl.style.display = 'block';
+        } else {
+          jdHintEl.style.display = 'none';
+        }
+      }
+      acJdEl.addEventListener('paste', () => setTimeout(applyParsedJd, 20));
+      acJdEl.addEventListener('input', () => {
+        if (acJdEl.value.trim().length > 25) applyParsedJd();
+        else if (!acJdEl.value.trim()) { jdHintEl.style.display = 'none'; acJdManuallyEdited = false; }
+      });
+
       function autoFillRecJd() {
         const val = acRoleEl.value.trim();
         if (!val || acJdManuallyEdited) return;

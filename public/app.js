@@ -208,6 +208,62 @@ window.Ascenso = (function () {
     }
   }
 
+  function parseJdDetails(rawJd) {
+    const text = String(rawJd || '').replace(/\r/g, '').trim();
+    if (!text) return { role: '', location: '', experienceYears: null, workMode: '' };
+    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+    // 1. Role / Job Title
+    let role = '';
+    const roleLabel = text.match(/^(?:job\s*title|role\s*title|title|position|role|designation|opening(?:\s+for)?)\s*[:\-–]\s*(.+)$/im);
+    if (roleLabel) {
+      role = roleLabel[1].trim();
+    } else {
+      const seeking = text.match(/(?:seeking|hiring|looking\s+for)\s+(?:an?\s+)?(?:experienced\s+|skilled\s+|motivated\s+|talented\s+)?([A-Za-z][A-Za-z0-9/&().,+\-\s]{2,58}?)(?=\s+(?:with|who|to\s+join|to\s+lead|to\s+manage|to\s+work|for\s+our|in\s+[A-Z]|based\s+in|at\s+[A-Z])\b|[.\n;]|$)/i);
+      if (seeking) {
+        role = seeking[1].trim();
+      } else if (lines.length && lines[0].length >= 3 && lines[0].length <= 68 && !/[.!]$/.test(lines[0]) && !/^(we are|about|summary|overview|company|job description|description|location|experience|responsibilities)\b/i.test(lines[0])) {
+        role = lines[0];
+      }
+    }
+    if (role) {
+      role = role.split(/\s*[|]\s*|\s+[—–]\s+|\s+-\s+(?:remote|hybrid|onsite|full[\s-]?time)/i)[0].replace(/[:;,\s]+$/, '').trim().slice(0, 90);
+    }
+
+    // 2. Location
+    let location = '';
+    const locLabel = text.match(/^(?:job\s*location|work\s*location|office\s*location|location|city|based\s+in)\s*[:\-–]\s*(.+)$/im);
+    if (locLabel) {
+      location = locLabel[1].trim().split('\n')[0].trim().slice(0, 90);
+    } else {
+      const usCityState = text.match(/\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)(?:\s+\d{5})?)\b/);
+      if (usCityState) {
+        location = usCityState[1].trim();
+      } else {
+        const knownLoc = text.match(/\b(Hyderabad|Bengaluru|Bangalore|Mumbai|Pune|Chennai|New\s+Delhi|Delhi|Noida|Gurugram|Gurgaon|Kolkata|Ahmedabad|Austin|Dallas|Houston|Chicago|Atlanta|Seattle|Boston|Denver|New\s+York|San\s+Francisco|San\s+Jose|Charlotte|Phoenix|Remote)\b/i);
+        if (knownLoc) location = knownLoc[1].trim();
+      }
+    }
+
+    // 3. Experience (Years)
+    let experienceYears = null;
+    const expLabel = text.match(/^(?:experience|required\s+experience|years\s+of\s+experience|exp)\s*[:\-–]\s*([^\n]+)/im);
+    const expSource = expLabel ? expLabel[1] : text;
+    const expMatch = expSource.match(/(?:minimum|min\.?|at\s+least)?\s*(\d{1,2}(?:\.\d)?)\s*(?:\+|plus|\s*(?:-|–|to)\s*\d{1,2}(?:\.\d)?)?\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:relevant|hands-on|total|work|professional|industry|related))*\s*(?:experience|exp\.?)?/i);
+    if (expMatch) {
+      const n = parseFloat(expMatch[1]);
+      if (Number.isFinite(n) && n >= 0 && n <= 35) experienceYears = n;
+    }
+
+    // 4. Work Mode
+    let workMode = '';
+    if (/\b(remote|work\s*from\s*home|wfh)\b/i.test(text)) workMode = 'Remote';
+    else if (/\bhybrid\b/i.test(text)) workMode = 'Hybrid';
+    else if (/\b(on[\s-]?site|in[\s-]?person|in[\s-]?office)\b/i.test(text)) workMode = 'Onsite';
+
+    return { role, location, experienceYears, workMode };
+  }
+
   return {
     LOGO_SVG,
     api,
@@ -220,6 +276,7 @@ window.Ascenso = (function () {
     readFileAsBase64,
     requireAuth,
     generateJdForRole,
+    parseJdDetails,
     copyText,
   };
 })();

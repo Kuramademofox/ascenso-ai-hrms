@@ -297,7 +297,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Company</th><th>Candidate</th><th>Role</th><th>Added By</th><th>ATS</th><th>Loc</th><th>JD</th><th>Status</th><th>Actions</th></tr>
+              <tr><th>Date</th><th>Company</th><th>Candidate</th><th>Role</th><th>Added By</th><th>ATS</th><th>Loc</th><th>JD</th><th>Status</th><th>Actions</th></tr>
             </thead>
             <tbody id="adminSubBody"></tbody>
           </table>
@@ -852,7 +852,7 @@
             <div class="form-group"><label class="form-label" for="cfAssign">Assign to Recruiter</label><select id="cfAssign" class="form-select">${recOptions}</select></div>
           </div>
           <div class="form-group"><label class="form-label" for="cfAddress">Street Address</label><input id="cfAddress" class="form-input" value="${Ascenso.escapeHtml(c?.address || '')}" placeholder="Door No, Street, Area" /></div>
-          <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;">
+          <div class="form-row-3">
             <div class="form-group"><label class="form-label" for="cfCity">City</label><input id="cfCity" class="form-input" value="${Ascenso.escapeHtml(c?.city || '')}" /></div>
             <div class="form-group"><label class="form-label" for="cfState">State</label><input id="cfState" class="form-input" value="${Ascenso.escapeHtml(c?.state || '')}" /></div>
             <div class="form-group"><label class="form-label" for="cfPin">Pincode / ZIP</label><input id="cfPin" class="form-input" value="${Ascenso.escapeHtml(c?.pincode || '')}" /></div>
@@ -948,11 +948,12 @@
       }
       const body = document.getElementById('adminSubBody');
       if (!rows.length) {
-        body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiter submissions found.</td></tr>';
+        body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiter submissions found.</td></tr>';
         return;
       }
       body.innerHTML = rows.map((a) => `
         <tr>
+          <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);"><strong>${Ascenso.formatDate(a.applied_at)}</strong></td>
           <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
           <td><strong>${Ascenso.escapeHtml(a.full_name)}</strong><div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}</div></td>
           <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
