@@ -1152,7 +1152,7 @@
               ${Ascenso.escapeHtml(data.email)} &bull; ${Ascenso.escapeHtml(data.phone)}
               ${data.linkedinUrl ? ` &bull; <a href="${Ascenso.escapeHtml(data.linkedinUrl)}" target="_blank" rel="noopener" style="color:var(--blue-700);font-weight:700;">LinkedIn</a>` : ''}
             </div>
-            ${data.downloadUrl ? `<a href="${data.downloadUrl}" class="btn btn-orange btn-sm">Download Resume &darr;</a>` : ''}
+            ${data.driveUrl ? `<a href="${Ascenso.escapeHtml(data.driveUrl)}" target="_blank" rel="noopener" class="btn btn-blue btn-sm">Open in Google Drive &nearr;</a>` : (data.downloadUrl ? `<a href="${data.downloadUrl}" class="btn btn-orange btn-sm">Download Resume &darr;</a>` : '')}
           </div>
           ${previewBlock}
         `, true);

@@ -993,13 +993,13 @@ async function handleAPI(req, res, url) {
       INSERT INTO applications (
         job_id, user_id, full_name, email, phone, experience_years,
         current_company, current_location, notice_period, expected_ctc, work_mode,
-        linkedin_url, cover_note, resume_original_name, resume_stored_name, resume_text, resume_data_base64,
+        linkedin_url, cover_note, resume_original_name, resume_stored_name, resume_text, resume_data_base64, resume_drive_url,
         ats_score, ats_breakdown_json, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Applied')
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Applied')
     `).run(
       job.id, linkedUserId, fullName, email, phone, experienceYears,
       currentCompany, currentLocation, noticePeriod, expectedCtc, workMode,
-      linkedinUrl, coverNote, uploaded.originalName, uploaded.storedName, extractedResumeText, resumeDataBase64,
+      linkedinUrl, coverNote, uploaded.originalName, uploaded.storedName, extractedResumeText, resumeDataBase64, emailedResult.driveUrl || '',
       atsResult.totalScore,
       JSON.stringify({
         keywords: atsResult.breakdown.keywords.score,
@@ -1049,9 +1049,11 @@ async function handleAPI(req, res, url) {
 
     const ext = app.resume_original_name ? path.extname(app.resume_original_name).toLowerCase() : '';
     const filePath = app.resume_stored_name ? path.resolve(UPLOAD_DIR, app.resume_stored_name) : '';
-    const hasFile = Boolean((filePath && filePath.startsWith(UPLOAD_DIR) && fs.existsSync(filePath)) || app.resume_data_base64);
+    const hasLocalFile = Boolean(filePath && filePath.startsWith(UPLOAD_DIR) && fs.existsSync(filePath));
+    const hasFile = Boolean(hasLocalFile || app.resume_data_base64 || app.resume_drive_url);
+    const driveUrl = app.resume_drive_url || '';
     let textContent = app.resume_text || '';
-    if (!textContent && hasFile) {
+    if (!textContent && hasLocalFile) {
       const parsed = extractTextFromFile(filePath, app.resume_original_name);
       textContent = parsed.text || '';
     }
@@ -1080,12 +1082,15 @@ async function handleAPI(req, res, url) {
       originalName: app.resume_original_name || 'No file uploaded',
       ext,
       hasFile,
-      canInlinePdf: hasFile && ext === '.pdf',
-      canInlineImage: hasFile && ['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext),
-      textContent: textContent || (!hasFile && app.resume_original_name ? `Resume file "${app.resume_original_name}" was emailed directly to ${getNotifyEmail()} and is not stored as a binary file in Turso.` : ''),
-      emailedTo: (!hasFile && app.resume_original_name) ? getNotifyEmail() : null,
-      inlineUrl: hasFile ? `/api/applications/${app.id}/resume?inline=1` : null,
-      downloadUrl: hasFile ? `/api/applications/${app.id}/resume` : null,
+      driveUrl: driveUrl || null,
+      canInlinePdf: (hasLocalFile || Boolean(app.resume_data_base64)) && ext === '.pdf',
+      canInlineImage: (hasLocalFile || Boolean(app.resume_data_base64)) && ['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext),
+      textContent: textContent || (!hasLocalFile && !app.resume_data_base64 && app.resume_original_name
+        ? (driveUrl ? `Resume file "${app.resume_original_name}" is stored directly in Google Drive (${getNotifyEmail()}). Click "Open in Google Drive" to view or download.` : `Resume file "${app.resume_original_name}" was emailed directly to ${getNotifyEmail()} and is not stored as a binary file in Turso.`)
+        : ''),
+      emailedTo: (!hasLocalFile && !app.resume_data_base64 && app.resume_original_name) ? getNotifyEmail() : null,
+      inlineUrl: (hasLocalFile || app.resume_data_base64) ? `/api/applications/${app.id}/resume?inline=1` : (driveUrl || null),
+      downloadUrl: driveUrl || (hasFile ? `/api/applications/${app.id}/resume` : null),
     });
   }
 
@@ -1096,7 +1101,12 @@ async function handleAPI(req, res, url) {
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     const appId = Number(resumeMatch[1]);
     const app = await db.prepare('SELECT * FROM applications WHERE id = ?').get(appId);
-    if (!app || !app.resume_stored_name) return sendJSON(res, 404, { error: 'Resume file not found.' });
+    if (!app) return sendJSON(res, 404, { error: 'Resume file not found.' });
+    if (app.resume_drive_url && /^https:\/\/drive\.google\.com\//i.test(app.resume_drive_url)) {
+      res.writeHead(302, { Location: app.resume_drive_url });
+      return res.end();
+    }
+    if (!app.resume_stored_name && !app.resume_data_base64) return sendJSON(res, 404, { error: 'Resume file not found.' });
     const isElevated = session.role === 'admin' || session.role === 'co_admin';
     const isOwner = app.user_id === session.id || app.email.toLowerCase() === session.email.toLowerCase();
     const isAllowedRec = session.role === 'recruiter' && await canRecruiterAccessApp(session, app.id);
@@ -2253,13 +2263,13 @@ async function handleAPI(req, res, url) {
         INSERT INTO applications (
           job_id, user_id, full_name, email, phone, experience_years,
           current_company, current_location, notice_period, expected_ctc, work_mode,
-          linkedin_url, cover_note, resume_original_name, resume_stored_name, resume_text, resume_data_base64,
+          linkedin_url, cover_note, resume_original_name, resume_stored_name, resume_text, resume_data_base64, resume_drive_url,
           ats_score, ats_breakdown_json, status, added_by_recruiter, added_by_user_id, custom_role, custom_jd
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
       `).run(
         job ? job.id : null, linkedUserId, effectiveName, effectiveEmail, effectivePhone || '—', experienceYears,
         companyName, location, noticePeriod, expectedCtc, workMode,
-        linkedinUrl, '', uploaded.originalName, uploaded.storedName, extractedResumeText, resumeDataBase64,
+        linkedinUrl, '', uploaded.originalName, uploaded.storedName, extractedResumeText, resumeDataBase64, emailedResult.driveUrl || '',
         atsResult.totalScore,
         JSON.stringify({
           keywords: atsResult.breakdown.keywords.score,
@@ -2278,6 +2288,7 @@ async function handleAPI(req, res, url) {
         roleTitle: customRole || job?.title || roleInput,
         atsScore: atsResult.totalScore,
         emailedTo: emailedResult.sent ? emailedResult.to : null,
+        driveUrl: emailedResult.driveUrl || null,
         storedInDb: Boolean(resumeDataBase64),
         parseMethod,
         linkedToAccount: true,

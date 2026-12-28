@@ -1188,7 +1188,7 @@
         openModal(`Resume — ${data.fullName} (${data.originalName})`, `
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap;">
             <span style="font-size:0.82rem;color:var(--text-secondary);"><strong>${Ascenso.escapeHtml(data.jobTitle)}</strong> &bull; ATS ${data.atsScore}/100</span>
-            ${data.downloadUrl ? `<a href="${data.downloadUrl}" class="btn btn-orange btn-sm">Download Resume &darr;</a>` : ''}
+            ${data.driveUrl ? `<a href="${Ascenso.escapeHtml(data.driveUrl)}" target="_blank" rel="noopener" class="btn btn-blue btn-sm">Open in Google Drive &nearr;</a>` : (data.downloadUrl ? `<a href="${data.downloadUrl}" class="btn btn-orange btn-sm">Download Resume &darr;</a>` : '')}
           </div>${preview}
         `);
       } catch (err) {
