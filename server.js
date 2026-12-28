@@ -2053,9 +2053,25 @@ async function handleAPI(req, res, url) {
         const isRecruiterAdd = session.role === 'recruiter';
         const initApproval = isRecruiterAdd ? 'Pending' : 'Approved';
         tempPassword = `Ascenso@${randomToken(3).toUpperCase()}`;
+        const candAddress = String(body.address || '').trim();
+        const candCity = String(body.city || '').trim();
+        const candState = String(body.state || '').trim();
+        const candPincode = String(body.pincode || '').trim();
+        const candEducation = String(body.education || '').trim();
+        const candProExp = String(body.professionalExperience || '').trim();
+        const candJobTitles = String(body.jobTitles || '').trim();
+        const candSsnRaw = String(body.ssn || '').trim();
+        const candSsnEnc = (candSsnRaw && !candSsnRaw.startsWith('***')) ? encryptField(candSsnRaw) : '';
+        const candSsnLast4 = (candSsnRaw && !candSsnRaw.startsWith('***')) ? extractSSNLast4(candSsnRaw) : '';
+        const derivedLoc = location || [candCity, candState].filter(Boolean).join(', ');
+
         const newUser = await db.prepare(`
-          INSERT INTO users (full_name, email, password_hash, role, approval_status, title, phone, location, experience_years, linkedin_url)
-          VALUES (?, ?, ?, 'candidate', ?, ?, ?, ?, ?, ?)
+          INSERT INTO users (
+            full_name, email, password_hash, role, approval_status, title, phone, location,
+            address, city, state, pincode, education, professional_experience, job_titles,
+            ssn_encrypted, ssn_last4, experience_years, linkedin_url
+          )
+          VALUES (?, ?, ?, 'candidate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           effectiveName,
           effectiveEmail,
@@ -2063,7 +2079,9 @@ async function handleAPI(req, res, url) {
           initApproval,
           roleInput || job?.title || 'Candidate',
           effectivePhone,
-          location,
+          derivedLoc,
+          candAddress, candCity, candState, candPincode, candEducation, candProExp, candJobTitles,
+          candSsnEnc, candSsnLast4,
           experienceYears,
           linkedinUrl
         );

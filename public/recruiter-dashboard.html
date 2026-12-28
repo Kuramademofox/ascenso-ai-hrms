@@ -897,6 +897,32 @@
               <span class="file-name" id="acResumeName">No file chosen</span>
             </div>
           </div>
+          <div style="border-top:1px solid #e2e8f0;margin:14px 0 12px;padding-top:12px;">
+            <div style="font-size:0.78rem;font-weight:800;color:var(--indigo-950);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.04em;">
+              Candidate Profile Details <span id="acProfileLockNote" style="font-weight:600;text-transform:none;letter-spacing:0;color:#4338ca;">${lockAssigned ? '(Locked — Admin Assigned)' : '(Saved for Admin Approval)'}</span>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="acAddress">Address</label>
+              <input id="acAddress" class="form-input ac-lockable" value="${Ascenso.escapeHtml(defaultCand?.address || '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : ''} placeholder="Street address, Apt / Area" />
+            </div>
+            <div class="form-row-3">
+              <div class="form-group"><label class="form-label" for="acCity">City</label><input id="acCity" class="form-input ac-lockable" value="${Ascenso.escapeHtml(defaultCand?.city || '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : ''} placeholder="City" /></div>
+              <div class="form-group"><label class="form-label" for="acState">State</label><input id="acState" class="form-input ac-lockable" value="${Ascenso.escapeHtml(defaultCand?.state || '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : ''} placeholder="State" /></div>
+              <div class="form-group"><label class="form-label" for="acPincode">Pincode / ZIP</label><input id="acPincode" class="form-input ac-lockable" value="${Ascenso.escapeHtml(defaultCand?.pincode || '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : ''} placeholder="ZIP / Pincode" /></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label class="form-label" for="acJobTitles">Job Titles</label><input id="acJobTitles" class="form-input ac-lockable" value="${Ascenso.escapeHtml(defaultCand?.job_titles || '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : ''} placeholder="e.g., Data Analyst, Client Analyst" /></div>
+              <div class="form-group"><label class="form-label" for="acSsn">SSN ${lockAssigned ? '(Masked)' : '(AES-256 Encrypted)'}</label><input id="acSsn" class="form-input ac-lockable" autocomplete="off" value="${Ascenso.escapeHtml(lockAssigned ? (defaultCand?.ssn_masked || '') : '')}" ${lockAssigned ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;font-family:monospace;"' : ''} placeholder="${lockAssigned ? '—' : 'XXX-XX-XXXX'}" /></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="acEducation">Education</label>
+              <textarea id="acEducation" class="form-textarea ac-lockable" style="min-height:60px;${lockAssigned ? 'background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;' : ''}" ${lockAssigned ? 'readonly' : ''} placeholder="Degree, University, Graduation Year">${Ascenso.escapeHtml(defaultCand?.education || '')}</textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="acProExp">Professional Experience</label>
+              <textarea id="acProExp" class="form-textarea ac-lockable" style="min-height:72px;${lockAssigned ? 'background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;' : ''}" ${lockAssigned ? 'readonly' : ''} placeholder="Previous companies, roles, years, and highlights...">${Ascenso.escapeHtml(defaultCand?.professional_experience || '')}</textarea>
+            </div>
+          </div>
           <button type="submit" class="btn btn-orange btn-block" id="acSubmitBtn">Add Applicant &amp; Compute ATS Score</button>
         </form>
       `, true);
@@ -913,17 +939,32 @@
       const acEmailEl = document.getElementById('acEmail');
       const acPhoneEl = document.getElementById('acPhone');
       const acCompEl = document.getElementById('acCompany');
+      const acAddrEl = document.getElementById('acAddress');
+      const acCityEl = document.getElementById('acCity');
+      const acStateEl = document.getElementById('acState');
+      const acPinEl = document.getElementById('acPincode');
+      const acTitlesEl = document.getElementById('acJobTitles');
+      const acSsnEl = document.getElementById('acSsn');
+      const acEduEl = document.getElementById('acEducation');
+      const acProExpEl = document.getElementById('acProExp');
       const acLockBadge = document.getElementById('acLockBadge');
+      const acProfileLockNote = document.getElementById('acProfileLockNote');
       const acHint = document.getElementById('acApprovalHint');
 
       function setLockedFields(locked) {
-        [acNameEl, acEmailEl, acPhoneEl].forEach((el) => {
+        [acNameEl, acEmailEl, acPhoneEl, acAddrEl, acCityEl, acStateEl, acPinEl, acTitlesEl, acSsnEl, acEduEl, acProExpEl].forEach((el) => {
+          if (!el) return;
           el.readOnly = locked;
           el.style.background = locked ? '#f1f5f9' : '';
           el.style.color = locked ? 'var(--indigo-950)' : '';
           el.style.cursor = locked ? 'not-allowed' : '';
         });
+        if (acSsnEl) {
+          acSsnEl.style.fontFamily = locked ? 'monospace' : '';
+          acSsnEl.placeholder = locked ? '—' : 'XXX-XX-XXXX';
+        }
         if (acLockBadge) acLockBadge.textContent = locked ? '(Locked — Admin Assigned)' : '';
+        if (acProfileLockNote) acProfileLockNote.textContent = locked ? '(Locked — Admin Assigned)' : '(Saved for Admin Approval)';
         if (acHint) acHint.style.display = (!locked && isRecOnly) ? 'block' : 'none';
       }
 
@@ -941,6 +982,14 @@
           acEmailEl.value = cand.email || '';
           acPhoneEl.value = cand.phone || '';
           acCompEl.value = getLatestCompanyFor(cand) || 'ASCENSO AI';
+          acAddrEl.value = cand.address || '';
+          acCityEl.value = cand.city || '';
+          acStateEl.value = cand.state || '';
+          acPinEl.value = cand.pincode || '';
+          acTitlesEl.value = cand.job_titles || '';
+          acSsnEl.value = cand.ssn_masked || '';
+          acEduEl.value = cand.education || '';
+          acProExpEl.value = cand.professional_experience || '';
           setLockedFields(true);
         });
       });
@@ -952,10 +1001,9 @@
         });
         ev.currentTarget.classList.remove('btn-outline-dark');
         ev.currentTarget.classList.add('btn-blue');
-        acNameEl.value = '';
-        acEmailEl.value = '';
-        acPhoneEl.value = '';
-        acCompEl.value = '';
+        [acNameEl, acEmailEl, acPhoneEl, acCompEl, acAddrEl, acCityEl, acStateEl, acPinEl, acTitlesEl, acSsnEl, acEduEl, acProExpEl].forEach((el) => {
+          if (el) el.value = '';
+        });
         setLockedFields(false);
         acNameEl.focus();
       });
@@ -1036,6 +1084,14 @@
               experienceYears: document.getElementById('acExp').value,
               status: 'Applied',
               customJd: document.getElementById('acJd').value,
+              address: acAddrEl.readOnly ? '' : acAddrEl.value,
+              city: acCityEl.readOnly ? '' : acCityEl.value,
+              state: acStateEl.readOnly ? '' : acStateEl.value,
+              pincode: acPinEl.readOnly ? '' : acPinEl.value,
+              jobTitles: acTitlesEl.readOnly ? '' : acTitlesEl.value,
+              ssn: acSsnEl.readOnly ? '' : acSsnEl.value,
+              education: acEduEl.readOnly ? '' : acEduEl.value,
+              professionalExperience: acProExpEl.readOnly ? '' : acProExpEl.value,
               resumeFileName: acFile ? acFile.name : '',
               resumeBase64,
             },
