@@ -1862,15 +1862,14 @@ async function handleAPI(req, res, url) {
         : 'WHERE a.added_by_recruiter = 1 AND a.added_by_user_id = ?';
       const scopeArgs = isElevated ? [] : [session.id];
 
-      const [todayRes, totalRes, shortRes, intRes, recentRes] = await db.batch([
+      const [todayRes, assignedRes, shortRes, intRes, recentRes] = await db.batch([
         {
           sql: `SELECT COUNT(*) as c FROM applications a ${scopeWhere} AND date(a.applied_at, '+5 hours', '+30 minutes') = ?`,
           args: [...scopeArgs, todayIst],
         },
-        {
-          sql: `SELECT COUNT(*) as c FROM applications a ${scopeWhere}`,
-          args: [...scopeArgs],
-        },
+        isElevated
+          ? { sql: "SELECT COUNT(*) as c FROM users WHERE role = 'candidate' AND assigned_recruiter_id IS NOT NULL", args: [] }
+          : { sql: "SELECT COUNT(*) as c FROM users WHERE role = 'candidate' AND assigned_recruiter_id = ?", args: [session.id] },
         {
           sql: `SELECT COUNT(*) as c FROM applications a ${scopeWhere} AND a.status = 'Shortlisted'`,
           args: [...scopeArgs],
@@ -1890,9 +1889,11 @@ async function handleAPI(req, res, url) {
           args: [...scopeArgs],
         },
       ]);
+      const assignedCount = Number(assignedRes.rows[0]?.c || 0);
       return sendJSON(res, 200, {
         todayApps: Number(todayRes.rows[0]?.c || 0),
-        totalApps: Number(totalRes.rows[0]?.c || 0),
+        totalApplicants: assignedCount,
+        totalApps: assignedCount,
         shortlisted: Number(shortRes.rows[0]?.c || 0),
         interviews: Number(intRes.rows[0]?.c || 0),
         recent: recentRes.rows,

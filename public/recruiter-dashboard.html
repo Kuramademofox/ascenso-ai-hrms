@@ -376,7 +376,7 @@
       allAssigned = assignedData.candidates || [];
 
       document.getElementById('ovTodayApps').textContent = overview.todayApps ?? 0;
-      document.getElementById('ovTotalApps').textContent = overview.totalApps;
+      document.getElementById('ovTotalApps').textContent = overview.totalApplicants ?? overview.totalApps ?? 0;
       document.getElementById('ovShortlisted').textContent = overview.shortlisted;
       document.getElementById('ovInterviews').textContent = overview.interviews;
 
@@ -824,15 +824,40 @@
 
     document.getElementById('addCandidateBtn').addEventListener('click', () => {
       const roleSuggestions = allJobs.map((j) => `<option value="${Ascenso.escapeHtml(j.title)}">${Ascenso.escapeHtml(j.job_code)}</option>`).join('');
+      const getLatestCompanyFor = (cand) => {
+        if (!cand) return '';
+        const prevApp = allApps.find((a) => a.email && a.email.toLowerCase() === (cand.email || '').toLowerCase() && a.current_company);
+        return prevApp ? prevApp.current_company : '';
+      };
+      // Prefer the assigned candidate from the most recent submission, else the first assigned candidate
+      let defaultCand = null;
+      if (allAssigned && allAssigned.length) {
+        const latestApp = allApps.find((a) => allAssigned.some((c) => (c.email || '').toLowerCase() === (a.email || '').toLowerCase()));
+        defaultCand = latestApp
+          ? allAssigned.find((c) => (c.email || '').toLowerCase() === (latestApp.email || '').toLowerCase())
+          : allAssigned[0];
+      }
+      const defaultCompany = defaultCand ? (getLatestCompanyFor(defaultCand) || 'ASCENSO AI') : '';
+      const nameListHtml = (allAssigned || []).map((c) => `<option value="${Ascenso.escapeHtml(c.full_name)}">${Ascenso.escapeHtml(c.email)}</option>`).join('');
+      const emailListHtml = (allAssigned || []).map((c) => `<option value="${Ascenso.escapeHtml(c.email)}">${Ascenso.escapeHtml(c.full_name)}</option>`).join('');
+
       openModal('Add Applicant (Recruiter Only)', `
         <form id="addCandForm">
           <div class="form-row">
-            <div class="form-group"><label class="form-label" for="acCompany">Company Name *</label><input id="acCompany" class="form-input" required placeholder="e.g., Infosys / Client Name" /></div>
-            <div class="form-group"><label class="form-label" for="acName">Candidate Name *</label><input id="acName" class="form-input" required placeholder="Full name" /></div>
+            <div class="form-group"><label class="form-label" for="acCompany">Company Name *</label><input id="acCompany" class="form-input" required value="${Ascenso.escapeHtml(defaultCompany)}" placeholder="e.g., Infosys / Client Name" /></div>
+            <div class="form-group">
+              <label class="form-label" for="acName">Candidate Name *</label>
+              <input id="acName" list="assignedNameSuggestions" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.full_name || '')}" placeholder="Full name" autocomplete="off" />
+              <datalist id="assignedNameSuggestions">${nameListHtml}</datalist>
+            </div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label class="form-label" for="acEmail">Email *</label><input id="acEmail" type="email" class="form-input" required placeholder="candidate@gmail.com" /></div>
-            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" placeholder="+91 98765 43210" /></div>
+            <div class="form-group">
+              <label class="form-label" for="acEmail">Email *</label>
+              <input id="acEmail" list="assignedEmailSuggestions" type="email" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.email || '')}" placeholder="candidate@gmail.com" autocomplete="off" />
+              <datalist id="assignedEmailSuggestions">${emailListHtml}</datalist>
+            </div>
+            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" value="${Ascenso.escapeHtml(defaultCand?.phone || '')}" placeholder="+91 98765 43210" /></div>
           </div>
           <div class="form-group">
             <label class="form-label" for="acJd">Job Description (JD) — Paste JD here to auto-fill Role, Location &amp; Experience</label>
@@ -873,6 +898,28 @@
       const acJdEl = document.getElementById('acJd');
       const jdHintEl = document.getElementById('jdParseHint');
       let acJdManuallyEdited = false;
+
+      // Quietly fill email/phone/company if the recruiter types/picks another assigned candidate name or email
+      const acNameEl = document.getElementById('acName');
+      const acEmailEl = document.getElementById('acEmail');
+      const acPhoneEl = document.getElementById('acPhone');
+      const acCompEl = document.getElementById('acCompany');
+      const syncFromAssigned = (cand) => {
+        if (!cand) return;
+        acNameEl.value = cand.full_name || '';
+        acEmailEl.value = cand.email || '';
+        acPhoneEl.value = cand.phone || '';
+        const latestComp = getLatestCompanyFor(cand);
+        if (latestComp) acCompEl.value = latestComp;
+      };
+      acNameEl.addEventListener('change', () => {
+        const hit = (allAssigned || []).find((c) => (c.full_name || '').toLowerCase() === acNameEl.value.trim().toLowerCase());
+        if (hit) syncFromAssigned(hit);
+      });
+      acEmailEl.addEventListener('change', () => {
+        const hit = (allAssigned || []).find((c) => (c.email || '').toLowerCase() === acEmailEl.value.trim().toLowerCase());
+        if (hit) syncFromAssigned(hit);
+      });
 
       // Smart JD paste parser -> auto-fills Role, Location & Experience
       function applyParsedJd() {
