@@ -264,6 +264,190 @@ window.Ascenso = (function () {
     return { role, location, experienceYears, workMode };
   }
 
+  const EXP_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function calcClientDuration(sm, sy, em, ey, isPresent) {
+    const si = EXP_MONTHS.indexOf(sm);
+    const sYear = parseInt(sy, 10);
+    if (si === -1 || !sYear || sYear < 1950 || sYear > 2100) return '';
+    let ei, eYear;
+    if (isPresent) {
+      const now = new Date();
+      ei = now.getMonth();
+      eYear = now.getFullYear();
+    } else {
+      ei = EXP_MONTHS.indexOf(em);
+      eYear = parseInt(ey, 10);
+      if (ei === -1 || !eYear || eYear < 1950 || eYear > 2100) return '';
+    }
+    const totalMonths = (eYear - sYear) * 12 + (ei - si) + 1;
+    if (totalMonths <= 0) return 'Invalid dates';
+    const yrs = Math.floor(totalMonths / 12);
+    const mos = totalMonths % 12;
+    if (yrs > 0 && mos > 0) return `${yrs} yr${yrs === 1 ? '' : 's'} ${mos} mo${mos === 1 ? '' : 's'}`;
+    if (yrs > 0) return `${yrs} yr${yrs === 1 ? '' : 's'}`;
+    return `${mos} mo${mos === 1 ? '' : 's'}`;
+  }
+
+  function parseClientExps(raw) {
+    const text = String(raw || '').replace(/\r/g, '').trim();
+    if (!text) return [];
+    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+    const out = [];
+    for (const line of lines) {
+      // Matches: "Client 1: Google | Jan 2020 – Dec 2024 (5 yrs)" or "Google | Jan 2020 - Present"
+      const m = line.match(/^(?:Client\s*\d+\s*:\s*)?([^|]+?)\s*\|\s*([A-Za-z]{3})\s+(\d{4})\s*(?:[-–—]|to)\s*(Present|([A-Za-z]{3})\s+(\d{4}))/i);
+      if (m) {
+        const isPresent = /^present$/i.test(m[4]);
+        const smNorm = EXP_MONTHS.find((x) => x.toLowerCase() === m[2].toLowerCase()) || 'Jan';
+        const emNorm = !isPresent && m[5] ? (EXP_MONTHS.find((x) => x.toLowerCase() === m[5].toLowerCase()) || 'Dec') : 'Dec';
+        out.push({
+          client: m[1].trim(),
+          startMonth: smNorm,
+          startYear: m[3],
+          endMonth: isPresent ? '' : emNorm,
+          endYear: isPresent ? '' : m[6],
+          isPresent,
+        });
+      } else {
+        // Legacy free-text line: keep it as the client label so nothing is lost
+        out.push({
+          client: line.replace(/^Client\s*\d+\s*:\s*/i, ''),
+          startMonth: 'Jan',
+          startYear: '',
+          endMonth: 'Dec',
+          endYear: '',
+          isPresent: false,
+        });
+      }
+    }
+    return out;
+  }
+
+  function formatClientExps(rows) {
+    const cleaned = (rows || []).filter((r) => String(r.client || '').trim());
+    return cleaned.map((r, idx) => {
+      const name = String(r.client || '').trim();
+      const dur = calcClientDuration(r.startMonth, r.startYear, r.endMonth, r.endYear, r.isPresent);
+      const hasStart = r.startMonth && /^\d{4}$/.test(String(r.startYear || '').trim());
+      const hasEnd = r.isPresent || (r.endMonth && /^\d{4}$/.test(String(r.endYear || '').trim()));
+      if (hasStart && hasEnd) {
+        const endPart = r.isPresent ? 'Present' : `${r.endMonth} ${String(r.endYear).trim()}`;
+        const durPart = dur && dur !== 'Invalid dates' ? ` (${dur})` : '';
+        return `Client ${idx + 1}: ${name} | ${r.startMonth} ${String(r.startYear).trim()} – ${endPart}${durPart}`;
+      }
+      return `Client ${idx + 1}: ${name}`;
+    }).join('\n');
+  }
+
+  function mountClientExpBuilder(containerOrId, initialText = '', options = {}) {
+    const root = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
+    if (!root) return { getValue: () => '', setValue: () => {}, setReadOnly: () => {} };
+
+    let readOnly = Boolean(options.readOnly);
+    let rows = parseClientExps(initialText);
+    if (!rows.length && !readOnly) {
+      rows = [{ client: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
+    }
+
+    function monthOptions(sel) {
+      return EXP_MONTHS.map((m) => `<option value="${m}" ${m === sel ? 'selected' : ''}>${m}</option>`).join('');
+    }
+
+    function render() {
+      if (!rows.length && readOnly) {
+        root.innerHTML = `<div style="font-size:0.82rem;color:var(--text-muted);padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#f8fafc;">— No client experience recorded —</div>`;
+        return;
+      }
+      const listHtml = rows.map((r, idx) => {
+        const dur = calcClientDuration(r.startMonth, r.startYear, r.endMonth, r.endYear, r.isPresent);
+        const disAttr = readOnly ? 'disabled style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : '';
+        const roAttr = readOnly ? 'readonly style="background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;"' : '';
+        return `
+          <div class="exp-builder-row" data-idx="${idx}">
+            <div class="exp-row-head">
+              <span class="badge badge-blue">Client ${idx + 1}</span>
+              <span class="exp-dur-badge">${dur ? escapeHtml(dur) : 'Select dates'}</span>
+              ${(!readOnly && rows.length > 1) ? `<button type="button" class="copy-mini-btn exp-remove-btn" data-idx="${idx}" style="color:#b42318;border-color:#fecdd3;">Remove</button>` : ''}
+            </div>
+            <div class="exp-row-grid">
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" style="font-size:0.72rem;">Client Name</label>
+                <input type="text" class="form-input exp-client" data-idx="${idx}" value="${escapeHtml(r.client)}" ${roAttr} placeholder="e.g., Google / Infosys" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" style="font-size:0.72rem;">Start (Month / Year)</label>
+                <div style="display:flex;gap:6px;">
+                  <select class="form-select exp-sm" data-idx="${idx}" ${disAttr} style="flex:1;min-width:68px;padding:8px 6px;${readOnly ? 'background:#f1f5f9;' : ''}">${monthOptions(r.startMonth || 'Jan')}</select>
+                  <input type="number" class="form-input exp-sy" data-idx="${idx}" value="${escapeHtml(r.startYear)}" ${roAttr} min="1950" max="2100" placeholder="YYYY" style="flex:1;min-width:72px;padding:8px 8px;${readOnly ? 'background:#f1f5f9;' : ''}" />
+                </div>
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" style="font-size:0.72rem;display:flex;justify-content:space-between;align-items:center;">
+                  <span>End (Month / Year)</span>
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--text-secondary);cursor:${readOnly ? 'not-allowed' : 'pointer'};">
+                    <input type="checkbox" class="exp-present" data-idx="${idx}" ${r.isPresent ? 'checked' : ''} ${readOnly ? 'disabled' : ''} /> Present
+                  </label>
+                </label>
+                <div style="display:flex;gap:6px;">
+                  <select class="form-select exp-em" data-idx="${idx}" ${(readOnly || r.isPresent) ? 'disabled' : ''} style="flex:1;min-width:68px;padding:8px 6px;${(readOnly || r.isPresent) ? 'background:#f1f5f9;' : ''}">${monthOptions(r.endMonth || 'Dec')}</select>
+                  <input type="number" class="form-input exp-ey" data-idx="${idx}" value="${escapeHtml(r.isPresent ? '' : r.endYear)}" ${(readOnly || r.isPresent) ? 'disabled' : ''} min="1950" max="2100" placeholder="${r.isPresent ? 'Now' : 'YYYY'}" style="flex:1;min-width:72px;padding:8px 8px;${(readOnly || r.isPresent) ? 'background:#f1f5f9;' : ''}" />
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+
+      root.innerHTML = `<div class="exp-builder-list">${listHtml}</div>${readOnly ? '' : '<button type="button" class="btn btn-outline-dark btn-sm exp-add-btn" style="margin-top:8px;">+ Add Client Experience</button>'}`;
+
+      const updateBadge = (idx) => {
+        const card = root.querySelector(`.exp-builder-row[data-idx="${idx}"]`);
+        const b = card?.querySelector('.exp-dur-badge');
+        if (!b || !rows[idx]) return;
+        const d = calcClientDuration(rows[idx].startMonth, rows[idx].startYear, rows[idx].endMonth, rows[idx].endYear, rows[idx].isPresent);
+        b.textContent = d || 'Select dates';
+      };
+
+      root.querySelectorAll('.exp-client').forEach((el) => el.addEventListener('input', () => { rows[Number(el.dataset.idx)].client = el.value; }));
+      root.querySelectorAll('.exp-sm').forEach((el) => el.addEventListener('change', () => { const i = Number(el.dataset.idx); rows[i].startMonth = el.value; updateBadge(i); }));
+      root.querySelectorAll('.exp-sy').forEach((el) => el.addEventListener('input', () => { const i = Number(el.dataset.idx); rows[i].startYear = el.value; updateBadge(i); }));
+      root.querySelectorAll('.exp-em').forEach((el) => el.addEventListener('change', () => { const i = Number(el.dataset.idx); rows[i].endMonth = el.value; updateBadge(i); }));
+      root.querySelectorAll('.exp-ey').forEach((el) => el.addEventListener('input', () => { const i = Number(el.dataset.idx); rows[i].endYear = el.value; updateBadge(i); }));
+      root.querySelectorAll('.exp-present').forEach((el) => el.addEventListener('change', () => {
+        const i = Number(el.dataset.idx);
+        rows[i].isPresent = el.checked;
+        render();
+      }));
+      root.querySelectorAll('.exp-remove-btn').forEach((el) => el.addEventListener('click', () => {
+        rows.splice(Number(el.dataset.idx), 1);
+        render();
+      }));
+      root.querySelector('.exp-add-btn')?.addEventListener('click', () => {
+        rows.push({ client: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false });
+        render();
+      });
+    }
+
+    render();
+    return {
+      getValue: () => formatClientExps(rows),
+      setValue: (text) => {
+        rows = parseClientExps(text);
+        if (!rows.length && !readOnly) {
+          rows = [{ client: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
+        }
+        render();
+      },
+      setReadOnly: (nextRo) => {
+        readOnly = Boolean(nextRo);
+        if (!rows.length && !readOnly) {
+          rows = [{ client: '', startMonth: 'Jan', startYear: '', endMonth: 'Dec', endYear: '', isPresent: false }];
+        }
+        render();
+      },
+    };
+  }
+
   return {
     LOGO_SVG,
     api,
@@ -277,6 +461,10 @@ window.Ascenso = (function () {
     requireAuth,
     generateJdForRole,
     parseJdDetails,
+    calcClientDuration,
+    parseClientExps,
+    formatClientExps,
+    mountClientExpBuilder,
     copyText,
   };
 })();

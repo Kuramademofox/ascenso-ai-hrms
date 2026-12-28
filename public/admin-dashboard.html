@@ -1001,11 +1001,16 @@
           </div>
           <div class="form-group"><label class="form-label" for="cfTitles">Job Titles</label><input id="cfTitles" class="form-input" value="${Ascenso.escapeHtml(c?.job_titles || '')}" placeholder="e.g., EHS Manager, Safety Coordinator" /></div>
           <div class="form-group"><label class="form-label" for="cfEdu">Education</label><textarea id="cfEdu" class="form-textarea" rows="2" placeholder="Degree, University, Year">${Ascenso.escapeHtml(c?.education || '')}</textarea></div>
-          <div class="form-group"><label class="form-label" for="cfExp">Professional Experience</label><textarea id="cfExp" class="form-textarea" rows="3" placeholder="Companies, years, key roles & highlights...">${Ascenso.escapeHtml(c?.professional_experience || '')}</textarea></div>
+          <div class="form-group">
+            <label class="form-label">Professional Experience (Client-by-Client: Month &amp; Year)</label>
+            <div id="cfExpBuilder"></div>
+          </div>
           ${!c ? '<div class="form-group"><label class="form-label" for="cfPass">Portal Password (optional — auto-generated if left blank)</label><input id="cfPass" type="password" class="form-input" minlength="8" placeholder="Min 8 characters" /></div>' : ''}
           <button type="submit" class="btn btn-orange btn-block">${c ? 'Save Candidate Details' : 'Create Candidate Profile'}</button>
         </form>
       `, true);
+
+      const cfExpBuilder = Ascenso.mountClientExpBuilder('cfExpBuilder', c?.professional_experience || '', { readOnly: false });
 
       document.getElementById('candForm').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1022,7 +1027,7 @@
           ssn: document.getElementById('cfSsn').value,
           jobTitles: document.getElementById('cfTitles').value,
           education: document.getElementById('cfEdu').value,
-          professionalExperience: document.getElementById('cfExp').value,
+          professionalExperience: cfExpBuilder.getValue(),
         };
         if (c && document.getElementById('cfClearSsn')?.checked) payload.clearSsn = true;
         if (!c) payload.password = document.getElementById('cfPass').value;

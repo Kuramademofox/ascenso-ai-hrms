@@ -919,8 +919,8 @@
               <textarea id="acEducation" class="form-textarea ac-lockable" style="min-height:60px;${lockAssigned ? 'background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;' : ''}" ${lockAssigned ? 'readonly' : ''} placeholder="Degree, University, Graduation Year">${Ascenso.escapeHtml(defaultCand?.education || '')}</textarea>
             </div>
             <div class="form-group">
-              <label class="form-label" for="acProExp">Professional Experience</label>
-              <textarea id="acProExp" class="form-textarea ac-lockable" style="min-height:72px;${lockAssigned ? 'background:#f1f5f9;color:var(--indigo-950);cursor:not-allowed;' : ''}" ${lockAssigned ? 'readonly' : ''} placeholder="Previous companies, roles, years, and highlights...">${Ascenso.escapeHtml(defaultCand?.professional_experience || '')}</textarea>
+              <label class="form-label">Professional Experience (Client-by-Client: Month &amp; Year)</label>
+              <div id="acProExpBuilder"></div>
             </div>
           </div>
           <button type="submit" class="btn btn-orange btn-block" id="acSubmitBtn">Add Applicant &amp; Compute ATS Score</button>
@@ -946,19 +946,22 @@
       const acTitlesEl = document.getElementById('acJobTitles');
       const acSsnEl = document.getElementById('acSsn');
       const acEduEl = document.getElementById('acEducation');
-      const acProExpEl = document.getElementById('acProExp');
+      const acProExpBuilder = Ascenso.mountClientExpBuilder('acProExpBuilder', defaultCand?.professional_experience || '', { readOnly: lockAssigned });
+      let acExpIsLocked = lockAssigned;
       const acLockBadge = document.getElementById('acLockBadge');
       const acProfileLockNote = document.getElementById('acProfileLockNote');
       const acHint = document.getElementById('acApprovalHint');
 
       function setLockedFields(locked) {
-        [acNameEl, acEmailEl, acPhoneEl, acAddrEl, acCityEl, acStateEl, acPinEl, acTitlesEl, acSsnEl, acEduEl, acProExpEl].forEach((el) => {
+        acExpIsLocked = locked;
+        [acNameEl, acEmailEl, acPhoneEl, acAddrEl, acCityEl, acStateEl, acPinEl, acTitlesEl, acSsnEl, acEduEl].forEach((el) => {
           if (!el) return;
           el.readOnly = locked;
           el.style.background = locked ? '#f1f5f9' : '';
           el.style.color = locked ? 'var(--indigo-950)' : '';
           el.style.cursor = locked ? 'not-allowed' : '';
         });
+        acProExpBuilder.setReadOnly(locked);
         if (acSsnEl) {
           acSsnEl.style.fontFamily = locked ? 'monospace' : '';
           acSsnEl.placeholder = locked ? '—' : 'XXX-XX-XXXX';
@@ -989,7 +992,7 @@
           acTitlesEl.value = cand.job_titles || '';
           acSsnEl.value = cand.ssn_masked || '';
           acEduEl.value = cand.education || '';
-          acProExpEl.value = cand.professional_experience || '';
+          acProExpBuilder.setValue(cand.professional_experience || '');
           setLockedFields(true);
         });
       });
@@ -1001,9 +1004,10 @@
         });
         ev.currentTarget.classList.remove('btn-outline-dark');
         ev.currentTarget.classList.add('btn-blue');
-        [acNameEl, acEmailEl, acPhoneEl, acCompEl, acAddrEl, acCityEl, acStateEl, acPinEl, acTitlesEl, acSsnEl, acEduEl, acProExpEl].forEach((el) => {
+        [acNameEl, acEmailEl, acPhoneEl, acCompEl, acAddrEl, acCityEl, acStateEl, acPinEl, acTitlesEl, acSsnEl, acEduEl].forEach((el) => {
           if (el) el.value = '';
         });
+        acProExpBuilder.setValue('');
         setLockedFields(false);
         acNameEl.focus();
       });
@@ -1091,7 +1095,7 @@
               jobTitles: acTitlesEl.readOnly ? '' : acTitlesEl.value,
               ssn: acSsnEl.readOnly ? '' : acSsnEl.value,
               education: acEduEl.readOnly ? '' : acEduEl.value,
-              professionalExperience: acProExpEl.readOnly ? '' : acProExpEl.value,
+              professionalExperience: acExpIsLocked ? '' : acProExpBuilder.getValue(),
               resumeFileName: acFile ? acFile.name : '',
               resumeBase64,
             },

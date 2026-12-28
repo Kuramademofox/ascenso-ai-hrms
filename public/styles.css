@@ -467,6 +467,26 @@ tbody tr:hover { background: #faf5ff; }
 .toast.error { background: var(--grad-sunset); }
 .toast.success { background: var(--grad-mint); }
 
+/* ---------- Client Experience Builder ---------- */
+.exp-builder-list { display: grid; gap: 10px; }
+.exp-builder-row {
+  background: linear-gradient(135deg, #f8fafc 0%, #f5f3ff 100%);
+  border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px;
+}
+.exp-row-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+}
+.exp-dur-badge {
+  font-size: 0.72rem; font-weight: 800; color: #059669;
+  background: #dcfce7; padding: 2px 8px; border-radius: 999px;
+}
+.exp-row-grid {
+  display: grid; grid-template-columns: 1.2fr 1fr 1.1fr; gap: 10px; align-items: end;
+}
+@media (max-width: 720px) {
+  .exp-row-grid { grid-template-columns: 1fr; }
+}
+
 /* ---------- Backup Codes Grid ---------- */
 .backup-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 12px 0; }
 .backup-code {

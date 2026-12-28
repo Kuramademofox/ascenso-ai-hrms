@@ -230,8 +230,8 @@
           <textarea id="profEducation" class="form-textarea" style="min-height:70px;" placeholder="Degree, University, Graduation Year..."></textarea>
         </div>
         <div class="form-group">
-          <label class="form-label" for="profProExp">Professional Experience</label>
-          <textarea id="profProExp" class="form-textarea" style="min-height:92px;" placeholder="Companies, years, roles, and key achievements..."></textarea>
+          <label class="form-label">Professional Experience (Client-by-Client: Month &amp; Year)</label>
+          <div id="profProExpBuilder"></div>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -384,6 +384,7 @@
       location.href = '/';
     });
 
+    let profExpBuilder = null;
     async function loadDashboard() {
       authState = await Ascenso.requireAuth('candidate');
       if (!authState) return;
@@ -407,7 +408,7 @@
       document.getElementById('profVisa').value = u.visa_status || '';
       document.getElementById('profJobTitles').value = u.job_titles || '';
       document.getElementById('profEducation').value = u.education || '';
-      document.getElementById('profProExp').value = u.professional_experience || '';
+      profExpBuilder = Ascenso.mountClientExpBuilder('profProExpBuilder', u.professional_experience || '', { readOnly: false });
       document.getElementById('profLocation').value = u.location || '';
       document.getElementById('profExp').value = u.experience_years || 0;
       document.getElementById('profLinkedin').value = u.linkedin_url || '';
@@ -648,7 +649,7 @@
             clearSsn: document.getElementById('profClearSsn').checked,
             job_titles: document.getElementById('profJobTitles').value,
             education: document.getElementById('profEducation').value,
-            professional_experience: document.getElementById('profProExp').value,
+            professional_experience: profExpBuilder ? profExpBuilder.getValue() : '',
             location: document.getElementById('profLocation').value,
             experience_years: document.getElementById('profExp').value,
             linkedin_url: document.getElementById('profLinkedin').value,
