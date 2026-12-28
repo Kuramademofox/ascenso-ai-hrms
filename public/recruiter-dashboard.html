@@ -141,7 +141,7 @@
 
         <div class="kpi-grid">
           <div class="kpi-card"><div class="kpi-label">Today Applications</div><div class="kpi-val" id="ovTodayApps">0</div></div>
-          <div class="kpi-card"><div class="kpi-label">Total Applications</div><div class="kpi-val blue" id="ovTotalApps">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Total Applicants</div><div class="kpi-val blue" id="ovTotalApps">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Shortlisted</div><div class="kpi-val" id="ovShortlisted">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Interviews</div><div class="kpi-val orange" id="ovInterviews">0</div></div>
         </div>
@@ -781,11 +781,7 @@
           <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
           <td style="font-size:0.82rem;">${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
           <td><button type="button" class="btn btn-outline-dark btn-sm" onclick="viewRecruiterJd(${a.id})">View JD</button></td>
-          <td>
-            <select class="form-select" style="padding:5px 8px;font-size:0.78rem;width:auto;" onchange="updateStatus(${a.id}, this.value)">
-              ${['Applied','Shortlisted','Interview','Offered','Rejected'].map((st) => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
-            </select>
-          </td>
+          <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
           <td>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-outline-dark btn-sm" onclick="viewApplicantResume(${a.id})">View Resume</button>
@@ -828,34 +824,15 @@
 
     document.getElementById('addCandidateBtn').addEventListener('click', () => {
       const roleSuggestions = allJobs.map((j) => `<option value="${Ascenso.escapeHtml(j.title)}">${Ascenso.escapeHtml(j.job_code)}</option>`).join('');
-      const hasAssigned = allAssigned && allAssigned.length > 0;
-      const defaultCand = hasAssigned ? allAssigned[0] : null;
-      const getLatestCompanyFor = (cand) => {
-        if (!cand) return '';
-        const prevApp = allApps.find((a) => a.email && a.email.toLowerCase() === (cand.email || '').toLowerCase() && a.current_company);
-        return prevApp ? prevApp.current_company : '';
-      };
-      const defaultCompany = defaultCand ? (getLatestCompanyFor(defaultCand) || 'ASCENSO AI') : '';
-      const assignedPickerHtml = hasAssigned
-        ? `<div class="form-group" style="background:linear-gradient(135deg,#eef2ff,#fdf2f8);border:1px solid #c7d2fe;border-radius:10px;padding:10px 12px;margin-bottom:14px;">
-            <label class="form-label" for="acAssignedPick" style="margin-bottom:4px;">Assigned Candidate (Auto-fills Name, Company, Email &amp; Phone)</label>
-            <select id="acAssignedPick" class="form-select">
-              ${allAssigned.map((c, idx) => `<option value="${c.id}" ${idx === 0 ? 'selected' : ''}>${Ascenso.escapeHtml(c.full_name)} (${Ascenso.escapeHtml(c.email)})</option>`).join('')}
-              <option value="">— Enter Different Candidate Manually —</option>
-            </select>
-          </div>`
-        : '';
-
       openModal('Add Applicant (Recruiter Only)', `
         <form id="addCandForm">
-          ${assignedPickerHtml}
           <div class="form-row">
-            <div class="form-group"><label class="form-label" for="acCompany">Company Name *</label><input id="acCompany" class="form-input" required value="${Ascenso.escapeHtml(defaultCompany)}" placeholder="e.g., Infosys / Ascenso Client" /></div>
-            <div class="form-group"><label class="form-label" for="acName">Candidate Name *</label><input id="acName" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.full_name || '')}" placeholder="Full name" /></div>
+            <div class="form-group"><label class="form-label" for="acCompany">Company Name *</label><input id="acCompany" class="form-input" required placeholder="e.g., Infosys / Client Name" /></div>
+            <div class="form-group"><label class="form-label" for="acName">Candidate Name *</label><input id="acName" class="form-input" required placeholder="Full name" /></div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label class="form-label" for="acEmail">Email *</label><input id="acEmail" type="email" class="form-input" required value="${Ascenso.escapeHtml(defaultCand?.email || '')}" placeholder="candidate@gmail.com" /></div>
-            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" value="${Ascenso.escapeHtml(defaultCand?.phone || '')}" placeholder="+91 98765 43210" /></div>
+            <div class="form-group"><label class="form-label" for="acEmail">Email *</label><input id="acEmail" type="email" class="form-input" required placeholder="candidate@gmail.com" /></div>
+            <div class="form-group"><label class="form-label" for="acPhone">Phone</label><input id="acPhone" class="form-input" placeholder="+91 98765 43210" /></div>
           </div>
           <div class="form-group">
             <label class="form-label" for="acJd">Job Description (JD) — Paste JD here to auto-fill Role, Location &amp; Experience</label>
@@ -872,7 +849,10 @@
           </div>
           <div class="form-row">
             <div class="form-group"><label class="form-label" for="acExp">Experience (Years)</label><input id="acExp" type="number" step="0.5" min="0" class="form-input" placeholder="Auto-filled from JD or enter years" /></div>
-            <div class="form-group"><label class="form-label" for="acStatus">Initial Status</label><select id="acStatus" class="form-select"><option>Applied</option><option>Shortlisted</option><option>Interview</option><option>Offered</option><option>Rejected</option></select></div>
+            <div class="form-group">
+              <label class="form-label">Initial Status</label>
+              <div class="form-input" style="background:#f8fafc;color:var(--text-secondary);font-size:0.82rem;">Applied <span style="color:var(--text-muted);font-size:0.75rem;">(Admin updates status)</span></div>
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label" for="acResume">Upload Resume (PDF, DOCX, TXT, or Scanned Image)</label>
@@ -893,26 +873,6 @@
       const acJdEl = document.getElementById('acJd');
       const jdHintEl = document.getElementById('jdParseHint');
       let acJdManuallyEdited = false;
-
-      // Auto-fill Candidate Name, Company Name, Email, Phone when picking an assigned candidate
-      const pickEl = document.getElementById('acAssignedPick');
-      if (pickEl) {
-        pickEl.addEventListener('change', () => {
-          const cid = Number(pickEl.value);
-          const cand = cid ? allAssigned.find((x) => x.id === cid) : null;
-          if (cand) {
-            document.getElementById('acName').value = cand.full_name || '';
-            document.getElementById('acEmail').value = cand.email || '';
-            document.getElementById('acPhone').value = cand.phone || '';
-            document.getElementById('acCompany').value = getLatestCompanyFor(cand) || 'ASCENSO AI';
-          } else {
-            document.getElementById('acName').value = '';
-            document.getElementById('acEmail').value = '';
-            document.getElementById('acPhone').value = '';
-            document.getElementById('acCompany').value = '';
-          }
-        });
-      }
 
       // Smart JD paste parser -> auto-fills Role, Location & Experience
       function applyParsedJd() {
@@ -988,7 +948,7 @@
               roleTitle: roleText,
               location: document.getElementById('acLoc').value,
               experienceYears: document.getElementById('acExp').value,
-              status: document.getElementById('acStatus').value,
+              status: 'Applied',
               customJd: document.getElementById('acJd').value,
               resumeFileName: acFile ? acFile.name : '',
               resumeBase64,

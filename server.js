@@ -1856,8 +1856,11 @@ async function handleAPI(req, res, url) {
     if (method === 'GET' && pathname === '/api/recruiter/overview') {
       const isElevated = session.role === 'admin' || session.role === 'co_admin';
       const todayIst = getTodayISTDate();
-      const scopeWhere = isElevated ? 'WHERE 1=1' : `WHERE ${RECRUITER_APP_SCOPE_SQL}`;
-      const scopeArgs = isElevated ? [] : [session.id, session.id, session.id];
+      // Recruiter KPIs reflect ONLY applicants submitted by that recruiter (not received candidate applications)
+      const scopeWhere = isElevated
+        ? 'WHERE a.added_by_recruiter = 1'
+        : 'WHERE a.added_by_recruiter = 1 AND a.added_by_user_id = ?';
+      const scopeArgs = isElevated ? [] : [session.id];
 
       const [todayRes, totalRes, shortRes, intRes, recentRes] = await db.batch([
         {
@@ -1948,7 +1951,9 @@ async function handleAPI(req, res, url) {
       const customJd = String(body.customJd || '').trim();
       const customRole = isCustomRole ? roleInput : '';
       const allowedStatuses = new Set(['Applied', 'Shortlisted', 'Interview', 'Offered', 'Rejected']);
-      const status = allowedStatuses.has(body.status) ? body.status : 'Applied';
+      const status = (session.role === 'admin' || session.role === 'co_admin') && allowedStatuses.has(body.status)
+        ? body.status
+        : 'Applied';
       const resumeTextInput = String(body.resumeText || '').trim();
 
       if (!companyName || !fullName || !email || !email.includes('@') || (!roleInput && !job)) {
@@ -2058,10 +2063,10 @@ async function handleAPI(req, res, url) {
 
     const statusMatch = pathname.match(/^\/api\/recruiter\/applications\/(\d+)\/status$/);
     if (method === 'PATCH' && statusMatch) {
-      const appId = Number(statusMatch[1]);
-      if (!await canRecruiterAccessApp(session, appId)) {
-        return sendJSON(res, 403, { error: 'You can only update status for your own or assigned candidates.' });
+      if (session.role !== 'admin' && session.role !== 'co_admin') {
+        return sendJSON(res, 403, { error: 'Only Admin can change application status.' });
       }
+      const appId = Number(statusMatch[1]);
       const body = await readJSONBody(req);
       const allowed = new Set(['Applied', 'Shortlisted', 'Interview', 'Offered', 'Rejected']);
       if (!allowed.has(body.status)) return sendJSON(res, 400, { error: 'Invalid status value.' });

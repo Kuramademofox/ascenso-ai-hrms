@@ -30,10 +30,14 @@
       font-size: 0.88rem; font-family: 'Plus Jakarta Sans', sans-serif;
       background: var(--grad-sunset); -webkit-background-clip: text; background-clip: text; color: transparent;
     }
-    .side-nav { display: grid; gap: 6px; }
+    .side-group-label {
+      font-size: 0.64rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      color: rgba(243,232,255,0.58); padding: 10px 14px 2px; margin-top: 4px;
+    }
+    .side-nav { display: grid; gap: 4px; }
     .side-btn {
       width: 100%; text-align: left; background: transparent; border: none;
-      color: #f3e8ff; font-size: 0.85rem; font-weight: 600; padding: 11px 14px;
+      color: #f3e8ff; font-size: 0.84rem; font-weight: 600; padding: 9px 14px;
       border-radius: var(--radius-sm); cursor: pointer; transition: all 0.16s ease;
     }
     .side-btn:hover { background: rgba(255,255,255,0.14); color: var(--white); transform: translateX(2px); }
@@ -100,20 +104,28 @@
       </a>
 
       <nav class="side-nav">
+        <div class="side-group-label">Dashboard</div>
         <button type="button" class="side-btn active" data-view="overview">Overview</button>
         <button type="button" class="side-btn" data-view="approvals" style="display:flex;justify-content:space-between;align-items:center;">
           <span>Approvals</span>
           <span id="pendingBadge" class="badge badge-orange" style="display:none;font-size:0.65rem;padding:2px 7px;">0</span>
         </button>
-        <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
-        <button type="button" class="side-btn" data-view="users">Manage Users</button>
+
+        <div class="side-group-label">Recruitment</div>
+        <button type="button" class="side-btn" data-view="recruiters">Recruiters</button>
         <button type="button" class="side-btn" data-view="candidates">Candidate Profiles</button>
-        <button type="button" class="side-btn" data-view="submissions">Recruiter Submissions</button>
-        <button type="button" class="side-btn" data-view="hrms">HRMS Reports</button>
-        <button type="button" class="side-btn" data-view="activity">Sessions &amp; Activity</button>
+        <button type="button" class="side-btn" data-view="submissions">Submissions</button>
+        <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
+
+        <div class="side-group-label">Team &amp; System</div>
+        <button type="button" class="side-btn" data-view="users">All Users</button>
+        <button type="button" class="side-btn" data-view="hrms">HRMS &amp; Leaves</button>
+        <button type="button" class="side-btn" data-view="activity">Sessions</button>
         <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
-        <a href="/recruiter-dashboard.html" class="side-btn" style="margin-top:8px;border:1px solid rgba(255,255,255,0.22);">View Recruiter ATS &rarr;</a>
-        <a href="/candidate-dashboard.html" class="side-btn" style="border:1px solid rgba(255,255,255,0.22);">View Candidate Portal &rarr;</a>
+
+        <div class="side-group-label">Switch Portal</div>
+        <a href="/recruiter-dashboard.html" class="side-btn" style="border:1px solid rgba(255,255,255,0.2);">Recruiter ATS &rarr;</a>
+        <a href="/candidate-dashboard.html" class="side-btn" style="border:1px solid rgba(255,255,255,0.2);">Candidate Portal &rarr;</a>
       </nav>
 
       <div class="sidebar-bottom">
@@ -272,14 +284,39 @@
         <div id="adminCandidatesList"></div>
       </section>
 
+      <!-- SEPARATE RECRUITERS ROW VIEW -->
+      <section class="tab-view" id="view-recruiters">
+        <div class="page-head">
+          <div>
+            <h1>Recruiters Overview</h1>
+            <p>Each recruiter has a dedicated row showing their assigned candidates, today's submissions (IST), and total applicant count.</p>
+          </div>
+          <button type="button" class="btn btn-orange btn-sm" onclick="document.getElementById('newUserBtn').click()">+ Add Recruiter</button>
+        </div>
+        <div class="card" style="margin-bottom:14px;padding:12px 16px;">
+          <input type="search" id="adminRecSearch" class="form-input" placeholder="Search recruiters by name, email, or assigned candidate..." />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Recruiter</th><th>Assigned Candidates</th><th>Today (IST)</th><th>Total Applicants</th><th>HRMS Access</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="adminRecruitersBody"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- RECRUITER SUBMISSIONS (ALL CANDIDATES SUBMITTED BY RECRUITERS) -->
       <section class="tab-view" id="view-submissions">
         <div class="page-head">
           <div>
             <h1>Recruiter Submissions</h1>
-            <p>All candidates &amp; marketing jobs submitted by recruiters, showing who added each candidate.</p>
+            <p>All applicants submitted by recruiters. Only Admin can change applicant status.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <select id="adminSubRecFilter" class="form-select" style="width:auto;min-width:160px;">
+              <option value="All">All Recruiters</option>
+            </select>
             <select id="adminSubStatusFilter" class="form-select" style="width:auto;">
               <option value="All">All Statuses</option>
               <option value="Applied">Applied</option>
@@ -434,6 +471,7 @@
     let candidatesCache = [];
     let recruitersCache = [];
     let revealedSsnIds = new Set();
+    let expandedCandIds = new Set();
     let jobsCache = [];
     let approvalsCache = [];
     let activityCache = { activeSessions: [], auditLogs: [] };
@@ -521,6 +559,13 @@
           recruitersCache.map((r) => `<option value="${r.id}">${Ascenso.escapeHtml(r.full_name)} (${Ascenso.escapeHtml(r.role === 'co_admin' ? 'Co-Admin' : r.role)})</option>`).join('');
         rfEl.value = [...rfEl.options].some((o) => o.value === prev) ? prev : 'All';
       }
+      const srfEl = document.getElementById('adminSubRecFilter');
+      if (srfEl) {
+        const prev = srfEl.value || 'All';
+        srfEl.innerHTML = `<option value="All">All Recruiters</option>` +
+          recruitersCache.map((r) => `<option value="${r.id}">${Ascenso.escapeHtml(r.full_name)}</option>`).join('');
+        srfEl.value = [...srfEl.options].some((o) => o.value === prev) ? prev : 'All';
+      }
 
       document.getElementById('ovOpenJobs').textContent = overview.openRoles;
       document.getElementById('ovPending').textContent = overview.pendingRecruiters;
@@ -530,6 +575,7 @@
       renderActivityPanel(activityData);
       renderAdminHrmsTable();
       renderAdminLeavesTable();
+      renderAdminRecruitersTable();
       renderAdminSubmissionsTable();
       renderAdminCandidates();
       renderAdminGlobalSearch();
@@ -727,29 +773,31 @@
 
       listEl.innerHTML = rows.map((c) => {
         const isRev = revealedSsnIds.has(c.id);
+        const isOpen = expandedCandIds.has(c.id);
         const ssnDisplay = c.ssn ? (isRev ? c.ssn : (c.ssn_masked || '***-**-****')) : '';
         return `
-        <article class="cand-card">
-          <div class="cand-card-head">
-            <div>
+        <article class="cand-card" style="padding:14px 16px;margin-bottom:10px;">
+          <div class="cand-card-head" style="padding-bottom:${isOpen ? '12px' : '0'};margin-bottom:${isOpen ? '12px' : '0'};border-bottom:${isOpen ? '1px solid #eef2ff' : 'none'};align-items:center;">
+            <div style="min-width:0;">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <h3 style="margin:0;color:var(--indigo-950);font-size:1.05rem;">${Ascenso.escapeHtml(c.full_name)}</h3>
+                <h3 style="margin:0;color:var(--indigo-950);font-size:0.98rem;">${Ascenso.escapeHtml(c.full_name)}</h3>
                 <button type="button" class="copy-mini-btn" onclick="copyCandField(${c.id}, 'full_name', 'Name')">Copy</button>
                 ${c.visa_status ? `<span class="badge badge-blue">${Ascenso.escapeHtml(c.visa_status)}</span>` : ''}
                 ${c.assigned_recruiter_name
-                  ? `<span class="badge badge-green">Assigned: ${Ascenso.escapeHtml(c.assigned_recruiter_name)}</span>`
+                  ? `<span class="badge badge-green">${Ascenso.escapeHtml(c.assigned_recruiter_name)}</span>`
                   : '<span class="badge badge-amber">Unassigned</span>'}
               </div>
-              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;">Added ${Ascenso.formatDate(c.created_at)} &bull; ${c.application_count || 0} application(s)</div>
+              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;">${Ascenso.escapeHtml(c.email)}${c.city || c.state ? ' &bull; ' + Ascenso.escapeHtml([c.city, c.state].filter(Boolean).join(', ')) : ''}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <select class="form-select" style="width:auto;min-width:170px;padding:6px 10px;font-size:0.78rem;" aria-label="Assign Recruiter" onchange="assignCandidateRecruiter(${c.id}, this.value)">${recOpts(c.assigned_recruiter_id)}</select>
+              <select class="form-select" style="width:auto;min-width:155px;padding:5px 8px;font-size:0.76rem;" aria-label="Assign Recruiter" onchange="assignCandidateRecruiter(${c.id}, this.value)">${recOpts(c.assigned_recruiter_id)}</select>
+              <button type="button" class="btn btn-outline-dark btn-sm" onclick="toggleExpandCand(${c.id})">${isOpen ? 'Hide Details' : 'Details &amp; Copy'}</button>
               <button type="button" class="btn btn-outline-dark btn-sm" onclick="copyAllCandidate(${c.id})">Copy All</button>
               <button type="button" class="btn btn-blue btn-sm" onclick="openCandidateModal(${c.id})">Edit</button>
               <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteCandidate(${c.id})">Delete</button>
             </div>
           </div>
-          <div class="cand-fields-grid">
+          ${isOpen ? `<div class="cand-fields-grid">
             ${candFieldBox(c.id, 'email', 'Email', c.email)}
             ${candFieldBox(c.id, 'phone', 'Phone', c.phone)}
             ${candFieldBox(c.id, 'visa_status', 'Visa Status', c.visa_status)}
@@ -771,12 +819,18 @@
             ${candFieldBox(c.id, 'job_titles', 'Job Titles', c.job_titles, true)}
             ${candFieldBox(c.id, 'education', 'Education', c.education, true)}
             ${candFieldBox(c.id, 'professional_experience', 'Professional Experience', c.professional_experience, true)}
-          </div>
+          </div>` : ''}
         </article>`;
       }).join('');
     }
     document.getElementById('adminCandSearch').addEventListener('input', renderAdminCandidates);
     document.getElementById('adminCandRecFilter').addEventListener('change', renderAdminCandidates);
+
+    window.toggleExpandCand = function (id) {
+      if (expandedCandIds.has(id)) expandedCandIds.delete(id);
+      else expandedCandIds.add(id);
+      renderAdminCandidates();
+    };
 
     window.toggleRevealSsn = function (id) {
       if (revealedSsnIds.has(id)) revealedSsnIds.delete(id);
@@ -936,10 +990,71 @@
     };
     document.getElementById('newCandidateBtn').addEventListener('click', () => openCandidateModal(null));
 
+    function getTodayIstStr() {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    }
+    function toIstDateStr(iso) {
+      if (!iso) return '';
+      const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
+      if (isNaN(d)) return '';
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    }
+
+    function renderAdminRecruitersTable() {
+      const q = (document.getElementById('adminRecSearch')?.value || '').trim().toLowerCase();
+      const todayIst = getTodayIstStr();
+      const recs = usersCache.filter((u) => u.role === 'recruiter');
+      const enriched = recs.map((r) => {
+        const assigned = candidatesCache.filter((c) => Number(c.assigned_recruiter_id) === Number(r.id));
+        const subs = submissionsCache.filter((a) => Number(a.added_by_user_id) === Number(r.id));
+        const todaySubs = subs.filter((a) => toIstDateStr(a.applied_at) === todayIst);
+        return { r, assigned, subs, todaySubs };
+      }).filter((x) => {
+        if (!q) return true;
+        const names = x.assigned.map((c) => `${c.full_name} ${c.email}`).join(' ');
+        return `${x.r.full_name} ${x.r.email} ${names}`.toLowerCase().includes(q);
+      });
+      const body = document.getElementById('adminRecruitersBody');
+      if (!body) return;
+      if (!enriched.length) {
+        body.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiters found. Click <strong>+ Add Recruiter</strong> to add one.</td></tr>';
+        return;
+      }
+      body.innerHTML = enriched.map(({ r, assigned, subs, todaySubs }) => `
+        <tr>
+          <td>
+            <strong>${Ascenso.escapeHtml(r.full_name)}</strong>
+            <div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(r.email)}</div>
+          </td>
+          <td>
+            ${assigned.length
+              ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${assigned.map((c) => `<span class="badge badge-blue" style="font-size:0.65rem;">${Ascenso.escapeHtml(c.full_name)}</span>`).join('')}</div>`
+              : '<span style="font-size:0.78rem;color:var(--text-muted);">None assigned</span>'}
+          </td>
+          <td><strong style="color:#4338ca;font-size:1rem;">${todaySubs.length}</strong></td>
+          <td><strong style="color:#0284c7;font-size:1rem;">${subs.length}</strong></td>
+          <td>
+            <button class="btn ${r.hrms_access ? 'btn-blue' : 'btn-outline-dark'} btn-sm" onclick="toggleHrmsAccess(${r.id}, ${!r.hrms_access})">${r.hrms_access ? 'HRMS: ON' : 'Grant HRMS'}</button>
+          </td>
+          <td><span class="badge ${r.approval_status === 'Approved' ? 'badge-green' : (r.approval_status === 'Pending' ? 'badge-amber' : 'badge-red')}">${Ascenso.escapeHtml(r.approval_status || 'Approved')}</span></td>
+          <td>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('submissions');document.getElementById('adminSubRecFilter').value='${r.id}';renderAdminSubmissionsTable();">Submissions</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('candidates');document.getElementById('adminCandRecFilter').value='${r.id}';renderAdminCandidates();">Assigned</button>
+              <button type="button" class="btn btn-blue btn-sm" onclick="openEditUserModal(${r.id})">Edit</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+    document.getElementById('adminRecSearch').addEventListener('input', renderAdminRecruitersTable);
+
     function renderAdminSubmissionsTable() {
       const q = (document.getElementById('adminSubSearch')?.value || '').trim().toLowerCase();
       const sf = document.getElementById('adminSubStatusFilter')?.value || 'All';
+      const rf = document.getElementById('adminSubRecFilter')?.value || 'All';
       let rows = submissionsCache.slice();
+      if (rf !== 'All') rows = rows.filter((a) => String(a.added_by_user_id) === rf);
       if (sf !== 'All') rows = rows.filter((a) => a.status === sf);
       if (q) {
         rows = rows.filter((a) =>
@@ -961,7 +1076,11 @@
           <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
           <td>${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
           <td><button class="btn btn-outline-dark btn-sm" onclick="viewAdminSubJd(${a.id})">View JD</button></td>
-          <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
+          <td>
+            <select class="form-select" style="padding:4px 8px;font-size:0.76rem;width:auto;" onchange="adminUpdateSubStatus(${a.id}, this.value)">
+              ${['Applied','Shortlisted','Interview','Offered','Rejected'].map((st) => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+            </select>
+          </td>
           <td>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-blue btn-sm" onclick="viewAdminSubResume(${a.id})">Resume</button>
@@ -973,6 +1092,19 @@
     }
     document.getElementById('adminSubSearch').addEventListener('input', renderAdminSubmissionsTable);
     document.getElementById('adminSubStatusFilter').addEventListener('change', renderAdminSubmissionsTable);
+    document.getElementById('adminSubRecFilter').addEventListener('change', renderAdminSubmissionsTable);
+
+    window.adminUpdateSubStatus = async function (id, status) {
+      try {
+        await Ascenso.api(`/api/recruiter/applications/${id}/status`, { method: 'PATCH', body: { status } });
+        Ascenso.showToast(`Status updated to ${status}`, 'success');
+        const hit = submissionsCache.find((x) => x.id === id);
+        if (hit) hit.status = status;
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+        loadAll();
+      }
+    };
 
     window.viewAdminSubJd = function (id) {
       const a = submissionsCache.find((x) => x.id === id);
