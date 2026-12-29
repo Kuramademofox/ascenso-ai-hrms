@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229b" />
+  <link rel="stylesheet" href="/styles.css?v=20261229c" />
   <style>
     body { background: transparent; }
     .portal-nav {
@@ -63,6 +63,7 @@
         <nav class="portal-tabs" id="portalTabs">
           <button type="button" class="portal-tab active" data-view="applications">My Applications</button>
           <button type="button" class="portal-tab" data-view="interviews">My Interviews</button>
+          <button type="button" class="portal-tab" data-view="mock-interview">&#129302; AI Mock Interview</button>
           <button type="button" class="portal-tab" data-view="profile">Profile</button>
           <button type="button" class="portal-tab" data-view="ats">Resume &amp; ATS</button>
           <button type="button" class="portal-tab" data-view="security">Security (2FA)</button>
@@ -341,6 +342,10 @@
         </div>
       </div>
     </section>
+    <!-- ROBOTIC AI MOCK INTERVIEW -->
+    <section class="tab-view" id="view-mock-interview">
+      <div id="candMockInterviewRoot"></div>
+    </section>
   </main>
 
   <!-- PREVIEW MODAL (JD & RESUME) -->
@@ -353,6 +358,7 @@
   </div>
 
   <script src="/app.js?v=20261229"></script>
+  <script src="/mock-interview.js?v=20261229c"></script>
   <script>
     document.getElementById('portalLogo').innerHTML = Ascenso.LOGO_SVG;
     let authState = null;
@@ -445,6 +451,17 @@
       renderCandidateApps();
       interviewsCache = interviews;
       renderCandidateInterviews();
+      if (!window._candMockCtrl && window.AscensoMockAI) {
+        window._candMockCtrl = window.AscensoMockAI.mount(document.getElementById('candMockInterviewRoot'), {
+          mode: 'candidate',
+          getApplications: () => appsCache,
+          defaultCandidateName: () => authState?.user?.full_name || '',
+          defaultCandidateEmail: () => authState?.user?.email || '',
+        });
+      } else if (window._candMockCtrl) {
+        window._candMockCtrl.rerenderPicker();
+        window._candMockCtrl.refresh();
+      }
     }
 
     function renderCandidateInterviews() {

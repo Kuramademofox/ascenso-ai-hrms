@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229b" />
+  <link rel="stylesheet" href="/styles.css?v=20261229c" />
   <style>
     body { background: transparent; }
     .admin-shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
@@ -98,8 +98,9 @@
         <button type="button" class="side-btn active" data-view="overview">Overview</button>
         <button type="button" class="side-btn" data-view="assigned">Assigned Candidates</button>
         <button type="button" class="side-btn" data-view="applications">Applications</button>
-        <button type="button" class="side-btn" data-view="hrms">My HRMS (Breaks)</button>
+        <button type="button" class="side-btn" data-view="hrms">My HRMS (Payout &amp; Breaks)</button>
         <button type="button" class="side-btn" data-view="attendance">Attendance Log (IST)</button>
+        <button type="button" class="side-btn" data-view="mock-interview">&#129302; AI Mock Interview</button>
         <button type="button" class="side-btn" data-view="ats">ATS Bulk Analyzer</button>
         <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
         <div id="adminPortalLinks" style="display:none;margin-top:8px;gap:6px;">
@@ -218,13 +219,25 @@
       <section class="tab-view" id="view-hrms">
         <div class="page-head">
           <div>
-            <h1>My HRMS &mdash; Shift &amp; Break Tracker</h1>
-            <p id="hrmsIstSubtitle">Track your daily Login, Break Time, and Logout synced in IST.</p>
+            <h1>My HRMS &mdash; Attendance, Payout &amp; Breaks</h1>
+            <p id="hrmsIstSubtitle">Track daily attendance, monthly submissions incentive (&#8377;5,500/sub, cap 25/mo), breaks &amp; leaves in IST.</p>
           </div>
           <button type="button" class="btn btn-outline-dark btn-sm" id="refreshHrmsBtn">Refresh HRMS</button>
         </div>
+        <div id="hrmsIncentiveContainer"></div>
         <div id="hrmsPanelContainer"></div>
         <div id="hrmsLeavesContainer" style="margin-top:28px;"></div>
+      </section>
+
+      <!-- ROBOTIC AI MOCK INTERVIEW -->
+      <section class="tab-view" id="view-mock-interview">
+        <div class="page-head">
+          <div>
+            <h1>Robotic AI Mock Interview</h1>
+            <p>Run voice-enabled AI mock interviews tailored to your assigned candidate's Role &amp; JD, with instant scoring &amp; saved history.</p>
+          </div>
+        </div>
+        <div id="recMockInterviewRoot"></div>
       </section>
 
       <!-- ATTENDANCE LOG (IST) -->
@@ -317,6 +330,7 @@
   </div>
 
   <script src="/app.js?v=20261229"></script>
+  <script src="/mock-interview.js?v=20261229c"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     let authState = null;
@@ -393,7 +407,98 @@
       renderBulkAtsSelect();
       renderSecurityPanel();
       loadMyHrms();
+      loadMyAttendanceIncentive();
       loadMyLeaves();
+      if (!window._recMockCtrl && window.AscensoMockAI) {
+        window._recMockCtrl = window.AscensoMockAI.mount(document.getElementById('recMockInterviewRoot'), {
+          mode: 'recruiter',
+          getApplications: () => allApps,
+          getAssignedCandidates: () => allAssigned,
+          defaultCandidateName: () => '',
+          defaultCandidateEmail: () => '',
+        });
+      } else if (window._recMockCtrl) {
+        window._recMockCtrl.rerenderPicker();
+        window._recMockCtrl.refresh();
+      }
+    }
+
+    function fmtInr(n) {
+      return '₹' + Number(n || 0).toLocaleString('en-IN');
+    }
+
+    async function loadMyAttendanceIncentive(monthVal) {
+      const box = document.getElementById('hrmsIncentiveContainer');
+      if (!box) return;
+      const month = monthVal || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
+      try {
+        const data = await Ascenso.api(`/api/recruiter/hrms/attendance?month=${encodeURIComponent(month)}`);
+        const s = data.submissions;
+        const a = data.attendance;
+        const pct = Math.min(100, Math.round((s.payable / data.cap) * 100));
+        const dailyRowsHtml = (a.dailyRows || []).length
+          ? a.dailyRows.map((d) => `
+              <tr>
+                <td><strong>${Ascenso.escapeHtml(d.date)}</strong></td>
+                <td><span class="badge ${d.status === 'Present' || d.status === 'Working' ? 'badge-green' : (d.status.startsWith('Leave') ? 'badge-blue' : (d.status === 'On Break' ? 'badge-amber' : 'badge-slate'))}">${Ascenso.escapeHtml(d.status)}</span></td>
+                <td>${Ascenso.escapeHtml(d.firstLoginIst || '—')}</td>
+                <td>${Ascenso.escapeHtml(d.lastLogoutIst || '—')}</td>
+                <td>${fmtDur(d.breakSeconds)}</td>
+                <td><strong>${fmtDur(d.workSeconds)}</strong></td>
+                <td><strong style="color:var(--indigo-700);">${d.submissions}</strong></td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:18px;">No attendance or submission records for this month yet.</td></tr>';
+
+        box.innerHTML = `
+          <div class="card incentive-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+              <div>
+                <h2 style="color:var(--indigo-950);font-size:1.2rem;margin:0;">Monthly Attendance &amp; Submission Incentive</h2>
+                <p style="font-size:0.82rem;color:var(--text-secondary);margin:3px 0 0;">
+                  Rate: <strong>${fmtInr(data.rateInr)} / submission</strong> &bull; Monthly payable limit: <strong>${data.cap} submissions (max ${fmtInr(data.maxPayoutInr)})</strong>. You can still submit after ${data.cap}; extra submissions stay in the pipeline without extra payout count.
+                </p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <input type="month" id="recHrmsMonthInput" class="form-input" style="width:auto;" value="${Ascenso.escapeHtml(data.month)}" />
+                <a href="/api/recruiter/hrms/attendance/export.csv?month=${encodeURIComponent(data.month)}" class="btn btn-blue btn-sm">Export CSV</a>
+              </div>
+            </div>
+
+            <div class="kpi-grid" style="margin-bottom:10px;">
+              <div class="kpi-card"><div class="kpi-label">Present Days</div><div class="kpi-val green">${a.presentDays}</div><div style="font-size:0.72rem;color:var(--text-muted);">Leaves: ${a.leaveDays}d</div></div>
+              <div class="kpi-card"><div class="kpi-label">Total Submitted</div><div class="kpi-val blue">${s.total}</div><div style="font-size:0.72rem;color:var(--text-muted);">${s.aboveCap > 0 ? `+${s.aboveCap} above cap (unpaid)` : 'All within cap'}</div></div>
+              <div class="kpi-card"><div class="kpi-label">Payable Count</div><div class="kpi-val orange">${s.payable} / ${data.cap}</div><div style="font-size:0.72rem;color:var(--text-muted);">${pct}% of monthly cap</div></div>
+              <div class="kpi-card"><div class="kpi-label">Estimated Payout</div><div class="kpi-val" style="color:#047857;">${fmtInr(s.payoutInr)}</div><div style="font-size:0.72rem;color:var(--text-muted);">@ ${fmtInr(data.rateInr)} each</div></div>
+            </div>
+
+            <div class="incentive-bar-wrap">
+              <div class="incentive-bar-fill${s.aboveCap > 0 ? ' capped' : ''}" style="width:${pct}%;"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:0.76rem;color:var(--text-muted);margin-bottom:16px;flex-wrap:wrap;gap:6px;">
+              <span>Payable Progress: <strong>${s.payable} of ${data.cap}</strong></span>
+              <span>${s.aboveCap > 0 ? `Cap reached! ${s.aboveCap} extra submission(s) recorded above the 25 limit.` : `${data.cap - s.payable} payable slot(s) remaining this month.`}</span>
+            </div>
+
+            <h3 style="color:var(--indigo-950);font-size:0.98rem;margin:0 0 8px;">Daily Attendance &amp; Submissions (${Ascenso.escapeHtml(data.month)})</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Date</th><th>Status</th><th>First Login (IST)</th><th>Last Logout (IST)</th><th>Break</th><th>Net Work</th><th>Submissions</th></tr></thead>
+                <tbody>${dailyRowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        document.getElementById('recHrmsMonthInput').addEventListener('change', (e) => {
+          loadMyAttendanceIncentive(e.target.value);
+        });
+      } catch (err) {
+        if (err.status === 403) {
+          box.innerHTML = '';
+        } else {
+          box.innerHTML = `<div class="alert alert-error show" style="margin-bottom:16px;">${Ascenso.escapeHtml(err.message)}</div>`;
+        }
+      }
     }
 
     async function loadMyLeaves() {

@@ -25,6 +25,10 @@ const {
 const { analyzeResume } = require('./lib/ats');
 const { extractTextFromBuffer, extractTextFromFile } = require('./lib/resumeParser');
 const { getNotifyEmail, sendResumeEmail, sendOtpEmail } = require('./lib/mailer');
+const { generateMockQuestions, evaluateMockAnswer, evaluateMockSession } = require('./lib/mockInterview');
+
+const INCENTIVE_PER_SUBMISSION_INR = 5500;
+const INCENTIVE_MONTHLY_CAP = 25;
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -239,6 +243,229 @@ function getTodayISTDate() {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+}
+
+function getCurrentISTMonth() {
+  return getTodayISTDate().slice(0, 7);
+}
+
+function normalizeMonthParam(raw) {
+  const s = String(raw || '').trim();
+  return /^\d{4}-\d{2}$/.test(s) ? s : getCurrentISTMonth();
+}
+
+function expandDatesInMonth(startDate, endDate, month) {
+  const out = [];
+  const sd = new Date(`${startDate}T00:00:00Z`);
+  const ed = new Date(`${endDate}T00:00:00Z`);
+  if (isNaN(sd) || isNaN(ed) || ed < sd) return out;
+  for (let d = new Date(sd); d <= ed; d.setUTCDate(d.getUTCDate() + 1)) {
+    const iso = d.toISOString().slice(0, 10);
+    if (iso.startsWith(month + '-')) out.push(iso);
+  }
+  return out;
+}
+
+async function buildRecruiterAttendanceSummary(userId, month) {
+  const [shiftsRes, leavesRes, subsRes] = await db.batch([
+    {
+      sql: `SELECT * FROM hrms_shifts
+            WHERE user_id = ? AND work_date LIKE ?
+            ORDER BY work_date DESC, id DESC`,
+      args: [userId, `${month}-%`],
+    },
+    {
+      sql: `SELECT * FROM hrms_leaves
+            WHERE user_id = ? AND status = 'Approved'
+              AND (start_date LIKE ? OR end_date LIKE ? OR (start_date < ? AND end_date > ?))
+            ORDER BY start_date DESC`,
+      args: [userId, `${month}-%`, `${month}-%`, `${month}-01`, `${month}-31`],
+    },
+    {
+      sql: `SELECT strftime('%Y-%m-%d', datetime(applied_at, '+330 minutes')) as ist_date, COUNT(*) as cnt
+            FROM applications
+            WHERE added_by_recruiter = 1
+              AND added_by_user_id = ?
+              AND strftime('%Y-%m', datetime(applied_at, '+330 minutes')) = ?
+            GROUP BY ist_date`,
+      args: [userId, month],
+    },
+  ]);
+
+  const dailyMap = new Map();
+  const ensureDay = (date) => {
+    if (!dailyMap.has(date)) {
+      dailyMap.set(date, {
+        date,
+        status: 'No Shift',
+        firstLoginIst: '',
+        lastLogoutIst: '',
+        shiftCount: 0,
+        breakSeconds: 0,
+        workSeconds: 0,
+        submissions: 0,
+        leaveType: '',
+      });
+    }
+    return dailyMap.get(date);
+  };
+
+  let totalWorkSeconds = 0;
+  let totalBreakSeconds = 0;
+  const presentDateSet = new Set();
+
+  for (const s of shiftsRes.rows) {
+    presentDateSet.add(s.work_date);
+    const d = ensureDay(s.work_date);
+    d.shiftCount += 1;
+    d.breakSeconds += Number(s.total_break_seconds || 0);
+    d.workSeconds += Number(s.net_work_seconds || 0);
+    totalBreakSeconds += Number(s.total_break_seconds || 0);
+    totalWorkSeconds += Number(s.net_work_seconds || 0);
+    if (!d.firstLoginIst) d.firstLoginIst = s.login_ist || '';
+    else d.firstLoginIst = s.login_ist || d.firstLoginIst;
+    if (!d.lastLogoutIst) d.lastLogoutIst = s.logout_ist || (s.status !== 'Logged Out' ? 'Active' : '');
+    d.status = s.status === 'On Break' ? 'On Break' : (s.status === 'Working' ? 'Working' : 'Present');
+  }
+
+  const leaveDateSet = new Set();
+  for (const l of leavesRes.rows) {
+    const dates = expandDatesInMonth(l.start_date, l.end_date, month);
+    for (const dt of dates) {
+      leaveDateSet.add(dt);
+      const d = ensureDay(dt);
+      d.leaveType = l.leave_type;
+      if (!presentDateSet.has(dt)) d.status = `Leave (${l.leave_type})`;
+    }
+  }
+
+  let totalSubmissions = 0;
+  const dailyCounts = {};
+  for (const row of subsRes.rows) {
+    const c = Number(row.cnt || 0);
+    totalSubmissions += c;
+    dailyCounts[row.ist_date] = c;
+    const d = ensureDay(row.ist_date);
+    d.submissions = c;
+    if (d.status === 'No Shift' && c > 0) d.status = 'Submitted (No Clock-In)';
+  }
+
+  const payable = Math.min(totalSubmissions, INCENTIVE_MONTHLY_CAP);
+  const aboveCap = Math.max(0, totalSubmissions - INCENTIVE_MONTHLY_CAP);
+  const payoutInr = payable * INCENTIVE_PER_SUBMISSION_INR;
+
+  const dailyRows = [...dailyMap.values()].sort((a, b) => b.date.localeCompare(a.date));
+
+  return {
+    month,
+    rateInr: INCENTIVE_PER_SUBMISSION_INR,
+    cap: INCENTIVE_MONTHLY_CAP,
+    maxPayoutInr: INCENTIVE_MONTHLY_CAP * INCENTIVE_PER_SUBMISSION_INR,
+    submissions: {
+      total: totalSubmissions,
+      payable,
+      aboveCap,
+      payoutInr,
+      dailyCounts,
+    },
+    attendance: {
+      presentDays: presentDateSet.size,
+      leaveDays: leaveDateSet.size,
+      totalWorkSeconds,
+      totalBreakSeconds,
+      dailyRows,
+    },
+  };
+}
+
+async function buildAdminIncentivesReport(month) {
+  const [usersRes, shiftsRes, leavesRes, subsRes] = await db.batch([
+    {
+      sql: "SELECT id, full_name, email, role, hrms_access, approval_status FROM users WHERE role IN ('recruiter', 'co_admin', 'admin') ORDER BY CASE WHEN role='recruiter' THEN 0 ELSE 1 END, full_name ASC",
+      args: [],
+    },
+    {
+      sql: `SELECT user_id, COUNT(DISTINCT work_date) as present_days, COALESCE(SUM(net_work_seconds), 0) as work_sec, COALESCE(SUM(total_break_seconds), 0) as break_sec
+            FROM hrms_shifts
+            WHERE work_date LIKE ?
+            GROUP BY user_id`,
+      args: [`${month}-%`],
+    },
+    {
+      sql: `SELECT user_id, start_date, end_date
+            FROM hrms_leaves
+            WHERE status = 'Approved'
+              AND (start_date LIKE ? OR end_date LIKE ? OR (start_date < ? AND end_date > ?))`,
+      args: [`${month}-%`, `${month}-%`, `${month}-01`, `${month}-31`],
+    },
+    {
+      sql: `SELECT added_by_user_id as user_id, COUNT(*) as cnt
+            FROM applications
+            WHERE added_by_recruiter = 1
+              AND added_by_user_id IS NOT NULL
+              AND strftime('%Y-%m', datetime(applied_at, '+330 minutes')) = ?
+            GROUP BY added_by_user_id`,
+      args: [month],
+    },
+  ]);
+
+  const shiftMap = new Map(shiftsRes.rows.map((r) => [Number(r.user_id), r]));
+  const subMap = new Map(subsRes.rows.map((r) => [Number(r.user_id), Number(r.cnt || 0)]));
+  const leaveMap = new Map();
+  for (const l of leavesRes.rows) {
+    const uid = Number(l.user_id);
+    if (!leaveMap.has(uid)) leaveMap.set(uid, new Set());
+    const set = leaveMap.get(uid);
+    for (const dt of expandDatesInMonth(l.start_date, l.end_date, month)) set.add(dt);
+  }
+
+  const rows = usersRes.rows
+    .filter((u) => u.role === 'recruiter' || subMap.has(u.id) || shiftMap.has(u.id))
+    .map((u) => {
+      const sh = shiftMap.get(u.id);
+      const totalSub = subMap.get(u.id) || 0;
+      const payable = Math.min(totalSub, INCENTIVE_MONTHLY_CAP);
+      const aboveCap = Math.max(0, totalSub - INCENTIVE_MONTHLY_CAP);
+      const payoutInr = payable * INCENTIVE_PER_SUBMISSION_INR;
+      return {
+        id: u.id,
+        full_name: u.full_name,
+        email: u.email,
+        role: u.role,
+        hrms_access: Boolean(u.hrms_access),
+        present_days: Number(sh?.present_days || 0),
+        leave_days: leaveMap.get(u.id)?.size || 0,
+        total_work_seconds: Number(sh?.work_sec || 0),
+        total_break_seconds: Number(sh?.break_sec || 0),
+        total_submissions: totalSub,
+        payable_submissions: payable,
+        above_cap_submissions: aboveCap,
+        rate_inr: INCENTIVE_PER_SUBMISSION_INR,
+        payout_inr: payoutInr,
+      };
+    });
+
+  const totals = rows.reduce(
+    (acc, r) => {
+      acc.totalSubmissions += r.total_submissions;
+      acc.totalPayable += r.payable_submissions;
+      acc.totalAboveCap += r.above_cap_submissions;
+      acc.totalPayoutInr += r.payout_inr;
+      acc.totalPresentDays += r.present_days;
+      if (r.total_submissions > 0 || r.present_days > 0) acc.activeRecruiters += 1;
+      return acc;
+    },
+    { totalSubmissions: 0, totalPayable: 0, totalAboveCap: 0, totalPayoutInr: 0, totalPresentDays: 0, activeRecruiters: 0 }
+  );
+
+  return {
+    month,
+    rateInr: INCENTIVE_PER_SUBMISSION_INR,
+    cap: INCENTIVE_MONTHLY_CAP,
+    maxPayoutInr: INCENTIVE_MONTHLY_CAP * INCENTIVE_PER_SUBMISSION_INR,
+    rows,
+    totals,
+  };
 }
 
 function saveUploadedResume(originalName, base64Data) {
@@ -1500,6 +1727,34 @@ async function handleAPI(req, res, url) {
       ]);
     }
 
+    if (method === 'GET' && pathname === '/api/admin/hrms/incentives') {
+      const month = normalizeMonthParam(url.searchParams.get('month'));
+      const report = await buildAdminIncentivesReport(month);
+      return sendJSON(res, 200, report);
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/hrms/incentives/export.csv') {
+      const month = normalizeMonthParam(url.searchParams.get('month'));
+      const report = await buildAdminIncentivesReport(month);
+      return sendCSV(res, `ascenso_attendance_incentives_${month}.csv`, [
+        ['Month', 'Recruiter', 'Email', 'Role', 'Present Days', 'Leave Days', 'Net Work (hrs)', 'Total Submissions', 'Payable (Cap 25)', 'Above Cap (Unpaid)', 'Rate (INR)', 'Payout (INR)'],
+        ...report.rows.map((r) => [
+          month,
+          r.full_name,
+          r.email,
+          r.role,
+          r.present_days,
+          r.leave_days,
+          (r.total_work_seconds / 3600).toFixed(2),
+          r.total_submissions,
+          r.payable_submissions,
+          r.above_cap_submissions,
+          r.rate_inr,
+          r.payout_inr,
+        ]),
+      ]);
+    }
+
     const adminLeaveMatch = pathname.match(/^\/api\/admin\/hrms\/leaves\/(\d+)$/);
     if (method === 'PATCH' && adminLeaveMatch) {
       const leaveId = Number(adminLeaveMatch[1]);
@@ -2030,6 +2285,23 @@ async function handleAPI(req, res, url) {
         await db.prepare('DELETE FROM hrms_leaves WHERE id = ?').run(leaveId);
         return sendJSON(res, 200, { ok: true });
       }
+
+      if (method === 'GET' && pathname === '/api/recruiter/hrms/attendance') {
+        const month = normalizeMonthParam(url.searchParams.get('month'));
+        const summary = await buildRecruiterAttendanceSummary(session.id, month);
+        return sendJSON(res, 200, summary);
+      }
+
+      if (method === 'GET' && pathname === '/api/recruiter/hrms/attendance/export.csv') {
+        const month = normalizeMonthParam(url.searchParams.get('month'));
+        const summary = await buildRecruiterAttendanceSummary(session.id, month);
+        return sendCSV(res, `ascenso_my_attendance_incentive_${month}.csv`, [
+          ['Date', 'Status', 'First Login (IST)', 'Last Logout (IST)', 'Shifts', 'Break (sec)', 'Net Work (sec)', 'Submissions'],
+          ...summary.attendance.dailyRows.map((d) => [d.date, d.status, d.firstLoginIst, d.lastLogoutIst, d.shiftCount, d.breakSeconds, d.workSeconds, d.submissions]),
+          [],
+          ['SUMMARY', month, 'Total Submissions', summary.submissions.total, 'Payable (Cap 25)', summary.submissions.payable, 'Rate (INR)', summary.rateInr, 'Payout (INR)', summary.submissions.payoutInr],
+        ]);
+      }
     }
 
     if (method === 'GET' && pathname === '/api/recruiter/overview') {
@@ -2428,6 +2700,229 @@ async function handleAPI(req, res, url) {
         ['ID', 'Employee', 'Department', 'Date', 'Check In (IST)', 'Check Out (IST)', 'Status', 'Notes'],
         ...rows.map((r) => [r.id, r.employee_name, r.department, r.work_date, r.check_in_ist, r.check_out_ist, r.status, r.notes]),
       ]);
+    }
+  }
+
+  // ---------- ROBOTIC AI MOCK INTERVIEW (CANDIDATE, RECRUITER, ADMIN) ----------
+  if (pathname.startsWith('/api/mock-interview')) {
+    const session = await getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Please sign in to use AI Mock Interview.' });
+
+    if (method === 'POST' && pathname === '/api/mock-interview/start') {
+      const body = await readJSONBody(req);
+      let jobRole = String(body.role || '').trim();
+      let companyName = String(body.company || '').trim();
+      let jdText = String(body.jdText || '').trim();
+      let experienceYears = Number(body.experienceYears || 0);
+      let candidateName = String(body.candidateName || session.full_name || 'Candidate').trim();
+      let candidateEmail = String(body.candidateEmail || (session.role === 'candidate' ? session.email : '')).trim().toLowerCase();
+      let candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : (session.role === 'candidate' ? session.id : null);
+      let applicationId = body.applicationId ? Number(body.applicationId) : null;
+
+      if (applicationId) {
+        const app = await db.prepare(`
+          SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
+                 COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as effective_jd
+          FROM applications a
+          LEFT JOIN jobs j ON j.id = a.job_id
+          WHERE a.id = ?
+        `).get(applicationId);
+        if (!app) return sendJSON(res, 404, { error: 'Application not found.' });
+        if (session.role === 'candidate' && app.user_id !== session.id && app.email.toLowerCase() !== session.email.toLowerCase()) {
+          return sendJSON(res, 403, { error: 'Access denied.' });
+        }
+        if (session.role === 'recruiter' && !await canRecruiterAccessApp(session, applicationId)) {
+          return sendJSON(res, 403, { error: 'Access denied for this application.' });
+        }
+        jobRole = jobRole || app.role_title;
+        companyName = companyName || app.current_company || '';
+        jdText = jdText || app.effective_jd || '';
+        experienceYears = experienceYears || Number(app.experience_years || 0);
+        candidateName = app.full_name;
+        candidateEmail = (app.email || '').toLowerCase();
+        candidateUserId = app.user_id || candidateUserId;
+      }
+
+      if (!jobRole) {
+        return sendJSON(res, 400, { error: 'Please enter a Target Role (or pick an application) to start the AI Mock Interview.' });
+      }
+
+      const generated = generateMockQuestions({
+        role: jobRole,
+        company: companyName,
+        jdText,
+        experienceYears,
+        candidateName,
+      });
+
+      return sendJSON(res, 200, {
+        candidateName,
+        candidateEmail,
+        candidateUserId,
+        applicationId,
+        jobRole,
+        companyName,
+        experienceYears,
+        jdText,
+        jdKeywords: generated.jdKeywords,
+        questions: generated.questions,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/mock-interview/evaluate-answer') {
+      const body = await readJSONBody(req);
+      const evaluation = evaluateMockAnswer(body.question || {}, body.answer || '', body.jdKeywords || []);
+      return sendJSON(res, 200, { evaluation });
+    }
+
+    if (method === 'POST' && pathname === '/api/mock-interview/complete') {
+      const body = await readJSONBody(req);
+      const questions = Array.isArray(body.questions) ? body.questions : [];
+      const answers = Array.isArray(body.answers) ? body.answers : [];
+      const jobRole = String(body.jobRole || '').trim();
+      if (!jobRole || !questions.length) {
+        return sendJSON(res, 400, { error: 'Job role and questions are required to save a mock interview.' });
+      }
+      const candidateName = String(body.candidateName || session.full_name || 'Candidate').trim();
+      const candidateEmail = String(body.candidateEmail || (session.role === 'candidate' ? session.email : '')).trim().toLowerCase();
+      const candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : (session.role === 'candidate' ? session.id : null);
+      const applicationId = body.applicationId ? Number(body.applicationId) : null;
+      const companyName = String(body.companyName || '').trim();
+      const experienceYears = Number(body.experienceYears || 0);
+      const jdText = String(body.jdText || '').trim();
+      const durationSeconds = Math.max(0, Math.round(Number(body.durationSeconds || 0)));
+
+      const report = evaluateMockSession(questions, answers, jdText, jobRole);
+
+      const ins = await db.prepare(`
+        INSERT INTO mock_interviews (
+          conducted_by_user_id, conducted_by_role, candidate_user_id, candidate_name, candidate_email,
+          application_id, job_role, company_name, experience_years, jd_text,
+          questions_json, answers_json, overall_score, technical_score, communication_score,
+          clarity_score, verdict, summary_feedback, duration_seconds
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        session.id,
+        session.role,
+        candidateUserId,
+        candidateName,
+        candidateEmail,
+        applicationId,
+        jobRole,
+        companyName,
+        experienceYears,
+        jdText,
+        JSON.stringify(questions),
+        JSON.stringify(report.details),
+        report.overallScore,
+        report.technicalScore,
+        report.communicationScore,
+        report.clarityScore,
+        report.verdict,
+        report.summaryFeedback,
+        durationSeconds
+      );
+
+      return sendJSON(res, 201, {
+        id: ins.lastInsertRowid,
+        candidateName,
+        jobRole,
+        companyName,
+        durationSeconds,
+        ...report,
+      });
+    }
+
+    if (method === 'GET' && pathname === '/api/mock-interview/history') {
+      let rows = [];
+      if (session.role === 'admin' || session.role === 'co_admin') {
+        rows = await db.prepare(`
+          SELECT m.id, m.conducted_by_user_id, m.conducted_by_role, m.candidate_name, m.candidate_email,
+                 m.job_role, m.company_name, m.experience_years, m.overall_score, m.technical_score,
+                 m.communication_score, m.clarity_score, m.verdict, m.duration_seconds, m.created_at,
+                 u.full_name as conducted_by_name
+          FROM mock_interviews m
+          LEFT JOIN users u ON u.id = m.conducted_by_user_id
+          ORDER BY m.id DESC
+          LIMIT 200
+        `).all();
+      } else if (session.role === 'recruiter') {
+        rows = await db.prepare(`
+          SELECT m.id, m.conducted_by_user_id, m.conducted_by_role, m.candidate_name, m.candidate_email,
+                 m.job_role, m.company_name, m.experience_years, m.overall_score, m.technical_score,
+                 m.communication_score, m.clarity_score, m.verdict, m.duration_seconds, m.created_at,
+                 u.full_name as conducted_by_name
+          FROM mock_interviews m
+          LEFT JOIN users u ON u.id = m.conducted_by_user_id
+          WHERE m.conducted_by_user_id = ?
+             OR m.candidate_user_id IN (SELECT id FROM users WHERE role = 'candidate' AND assigned_recruiter_id = ?)
+             OR lower(m.candidate_email) IN (SELECT lower(email) FROM users WHERE role = 'candidate' AND assigned_recruiter_id = ?)
+          ORDER BY m.id DESC
+          LIMIT 200
+        `).all(session.id, session.id, session.id);
+      } else {
+        rows = await db.prepare(`
+          SELECT m.id, m.conducted_by_user_id, m.conducted_by_role, m.candidate_name, m.candidate_email,
+                 m.job_role, m.company_name, m.experience_years, m.overall_score, m.technical_score,
+                 m.communication_score, m.clarity_score, m.verdict, m.duration_seconds, m.created_at,
+                 u.full_name as conducted_by_name
+          FROM mock_interviews m
+          LEFT JOIN users u ON u.id = m.conducted_by_user_id
+          WHERE m.conducted_by_user_id = ?
+             OR m.candidate_user_id = ?
+             OR lower(m.candidate_email) = lower(?)
+          ORDER BY m.id DESC
+          LIMIT 100
+        `).all(session.id, session.id, session.email);
+      }
+      return sendJSON(res, 200, { interviews: rows });
+    }
+
+    const mockIdMatch = pathname.match(/^\/api\/mock-interview\/(\d+)$/);
+    if (mockIdMatch) {
+      const mockId = Number(mockIdMatch[1]);
+      const row = await db.prepare(`
+        SELECT m.*, u.full_name as conducted_by_name
+        FROM mock_interviews m
+        LEFT JOIN users u ON u.id = m.conducted_by_user_id
+        WHERE m.id = ?
+      `).get(mockId);
+      if (!row) return sendJSON(res, 404, { error: 'Mock interview not found.' });
+
+      const isAdmin = session.role === 'admin' || session.role === 'co_admin';
+      const isOwner = row.conducted_by_user_id === session.id;
+      const isCandidateMatch = row.candidate_user_id === session.id || (row.candidate_email && row.candidate_email.toLowerCase() === session.email.toLowerCase());
+      let isAssignedRecruiter = false;
+      if (session.role === 'recruiter' && (row.candidate_user_id || row.candidate_email)) {
+        const assigned = await db.prepare(`
+          SELECT id FROM users
+          WHERE role = 'candidate' AND assigned_recruiter_id = ?
+            AND (id = ? OR lower(email) = lower(?))
+          LIMIT 1
+        `).get(session.id, row.candidate_user_id || -1, row.candidate_email || '');
+        isAssignedRecruiter = Boolean(assigned);
+      }
+
+      if (method === 'GET') {
+        if (!isAdmin && !isOwner && !isCandidateMatch && !isAssignedRecruiter) {
+          return sendJSON(res, 403, { error: 'Access denied.' });
+        }
+        return sendJSON(res, 200, {
+          interview: {
+            ...row,
+            questions: JSON.parse(row.questions_json || '[]'),
+            details: JSON.parse(row.answers_json || '[]'),
+          },
+        });
+      }
+
+      if (method === 'DELETE') {
+        if (!isAdmin && !isOwner) {
+          return sendJSON(res, 403, { error: 'Only the creator or an Admin can delete this mock interview.' });
+        }
+        await db.prepare('DELETE FROM mock_interviews WHERE id = ?').run(mockId);
+        return sendJSON(res, 200, { ok: true });
+      }
     }
   }
 

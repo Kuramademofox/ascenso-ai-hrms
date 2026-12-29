@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229b" />
+  <link rel="stylesheet" href="/styles.css?v=20261229c" />
   <style>
     body { background: transparent; }
     .admin-shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
@@ -109,6 +109,7 @@
         <button type="button" class="side-btn" data-view="recruiters">Recruiters</button>
         <button type="button" class="side-btn" data-view="candidates">Candidate Profiles</button>
         <button type="button" class="side-btn" data-view="submissions">Submissions</button>
+        <button type="button" class="side-btn" data-view="mock-interviews">&#129302; AI Mock Interviews</button>
         <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
 
         <div class="side-group-label">Team &amp; System</div>
@@ -350,14 +351,15 @@
       <section class="tab-view" id="view-hrms">
         <div class="page-head">
           <div>
-            <h1>Recruiter HRMS &mdash; Login, Break &amp; Logout Reports</h1>
-            <p>Only recruiters with Admin-granted HRMS access can clock in, log breaks, and clock out.</p>
+            <h1>Recruiter HRMS &mdash; Attendance, Payouts &amp; Leaves</h1>
+            <p>Track attendance, &#8377;5,500/submission monthly payout (capped at 25/recruiter/month), shifts, breaks &amp; leaves.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline-dark btn-sm" id="refreshAdminHrmsBtn">Refresh</button>
             <a href="/api/admin/hrms/export.csv" class="btn btn-blue btn-sm">Export HRMS CSV</a>
           </div>
         </div>
+        <div id="adminIncentivesContainer" style="margin-bottom:26px;"></div>
         <div class="card" style="margin-bottom:14px;padding:12px 16px;">
           <input type="search" id="adminHrmsSearch" class="form-input" placeholder="Search HRMS shifts by employee name, email, date, or status..." />
         </div>
@@ -391,6 +393,17 @@
             <tbody id="adminLeavesBody"></tbody>
           </table>
         </div>
+      </section>
+
+      <!-- ROBOTIC AI MOCK INTERVIEWS (ALL REPORTS + RUNNER) -->
+      <section class="tab-view" id="view-mock-interviews">
+        <div class="page-head">
+          <div>
+            <h1>AI Mock Interviews</h1>
+            <p>Run robotic AI mock interviews or review saved scores and transcripts across all candidates and recruiters.</p>
+          </div>
+        </div>
+        <div id="adminMockInterviewRoot"></div>
       </section>
 
       <!-- SESSIONS & ACTIVITY LOGS -->
@@ -469,6 +482,7 @@
   </div>
 
   <script src="/app.js?v=20261229"></script>
+  <script src="/mock-interview.js?v=20261229c"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     let authState = null;
@@ -1248,16 +1262,78 @@
     };
     document.getElementById('adminHrmsSearch').addEventListener('input', renderAdminHrmsTable);
     document.getElementById('refreshAdminHrmsBtn').addEventListener('click', async () => {
+      const month = document.getElementById('adminIncMonthInput')?.value || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
       const [h, l] = await Promise.all([
         Ascenso.api('/api/admin/hrms/shifts'),
         Ascenso.api('/api/admin/hrms/leaves'),
+        loadAdminIncentives(month),
       ]);
       hrmsCache = h;
       leavesCache = l.leaves || [];
       renderAdminHrmsTable();
       renderAdminLeavesTable();
-      Ascenso.showToast('HRMS & leave reports refreshed', 'success');
+      Ascenso.showToast('HRMS, payouts & leave reports refreshed', 'success');
     });
+
+    function fmtInr(n) {
+      return '₹' + Number(n || 0).toLocaleString('en-IN');
+    }
+
+    async function loadAdminIncentives(monthVal) {
+      const box = document.getElementById('adminIncentivesContainer');
+      if (!box) return;
+      const month = monthVal || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
+      try {
+        const data = await Ascenso.api(`/api/admin/hrms/incentives?month=${encodeURIComponent(month)}`);
+        const t = data.totals || {};
+        const rows = data.rows || [];
+        const rowsHtml = rows.length
+          ? rows.map((r) => `
+              <tr>
+                <td><strong>${Ascenso.escapeHtml(r.full_name)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(r.email)}</div></td>
+                <td><strong style="color:var(--green-700);">${r.present_days}d</strong>${r.leave_days ? `<div style="font-size:0.7rem;color:var(--text-muted);">Leaves: ${r.leave_days}d</div>` : ''}</td>
+                <td>${(r.total_work_seconds / 3600).toFixed(1)} hrs</td>
+                <td><strong>${r.total_submissions}</strong></td>
+                <td><span class="badge ${r.above_cap_submissions > 0 ? 'badge-amber' : 'badge-green'}">${r.payable_submissions} / ${data.cap}</span></td>
+                <td>${r.above_cap_submissions > 0 ? `<strong style="color:#be123c;">+${r.above_cap_submissions} unpaid</strong>` : '<span style="color:var(--text-muted);">0</span>'}</td>
+                <td><strong style="color:#047857;font-size:0.95rem;">${fmtInr(r.payout_inr)}</strong></td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">No recruiter records found for this month.</td></tr>';
+
+        box.innerHTML = `
+          <div class="card incentive-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+              <div>
+                <h2 style="color:var(--indigo-950);font-size:1.2rem;margin:0;">Monthly Attendance &amp; Incentive Payout (${Ascenso.escapeHtml(data.month)})</h2>
+                <p style="font-size:0.8rem;color:var(--text-secondary);margin:3px 0 0;">
+                  <strong>${fmtInr(data.rateInr)} / submission</strong> &bull; Payable cap: <strong>${data.cap} submissions/month per recruiter</strong> (max <strong>${fmtInr(data.maxPayoutInr)}</strong>/recruiter). Submissions beyond ${data.cap} stay active without counting toward payout.
+                </p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <input type="month" id="adminIncMonthInput" class="form-input" style="width:auto;" value="${Ascenso.escapeHtml(data.month)}" />
+                <a href="/api/admin/hrms/incentives/export.csv?month=${encodeURIComponent(data.month)}" class="btn btn-orange btn-sm">Export Payout CSV</a>
+              </div>
+            </div>
+            <div class="kpi-grid" style="margin-bottom:14px;">
+              <div class="kpi-card"><div class="kpi-label">Active Recruiters</div><div class="kpi-val blue">${t.activeRecruiters || 0}</div></div>
+              <div class="kpi-card"><div class="kpi-label">Total Submissions</div><div class="kpi-val">${t.totalSubmissions || 0}</div></div>
+              <div class="kpi-card"><div class="kpi-label">Payable (Cap 25/ea)</div><div class="kpi-val orange">${t.totalPayable || 0}</div>${t.totalAboveCap ? `<div style="font-size:0.72rem;color:#be123c;">+${t.totalAboveCap} above cap</div>` : ''}</div>
+              <div class="kpi-card"><div class="kpi-label">Total Payout (INR)</div><div class="kpi-val green" style="font-size:1.45rem;">${fmtInr(t.totalPayoutInr || 0)}</div></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Recruiter</th><th>Present</th><th>Work Hrs</th><th>Total Subs</th><th>Payable (Max ${data.cap})</th><th>Above Cap</th><th>Payout (&#8377;)</th></tr></thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        document.getElementById('adminIncMonthInput').addEventListener('change', (e) => loadAdminIncentives(e.target.value));
+      } catch (err) {
+        box.innerHTML = `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`;
+      }
+    }
 
     function renderAdminLeavesTable() {
       const q = (document.getElementById('adminLeaveSearch')?.value || '').trim().toLowerCase();
@@ -1646,7 +1722,18 @@
       }
     });
 
-    loadAll();
+    loadAll().then(() => {
+      loadAdminIncentives();
+      if (!window._adminMockCtrl && window.AscensoMockAI) {
+        window._adminMockCtrl = window.AscensoMockAI.mount(document.getElementById('adminMockInterviewRoot'), {
+          mode: 'admin',
+          getApplications: () => submissionsCache,
+          getAssignedCandidates: () => candidatesCache,
+          defaultCandidateName: () => '',
+          defaultCandidateEmail: () => '',
+        });
+      }
+    });
   </script>
 </body>
 </html>
