@@ -77,6 +77,28 @@
     .cand-icon-strip {
       display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
     }
+    /* Recruiters Overview: stable, larger always-labeled buttons (zero hover width-jump!) */
+    .rec-act-strip {
+      display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 250px;
+    }
+    .rec-act-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 36px; padding: 0 13px; border-radius: 999px;
+      border: 1px solid transparent; font-size: 0.78rem; font-weight: 700;
+      text-decoration: none; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+    }
+    .rec-act-btn .material-symbols-rounded { font-size: 17px; line-height: 1; }
+    .rec-act-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1); }
+    .rec-act-btn.folder { background: #fdf2f8; color: #b82c6f; border-color: #f5d0e2; }
+    .rec-act-btn.folder:hover { background: #b82c6f; color: #fff; border-color: #b82c6f; }
+    .rec-act-btn.details { background: #f8fafc; color: #1e293b; border-color: #cbd5e1; }
+    .rec-act-btn.details:hover { background: #1e293b; color: #fff; border-color: #1e293b; }
+    .rec-act-btn.edit { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }
+    .rec-act-btn.edit:hover { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .rec-hrms-btn {
+      min-height: 36px; padding: 7px 14px; font-size: 0.78rem; white-space: nowrap;
+    }
     /* Animated Expanding Icon-Pills (Color-coded at rest, slide open to reveal label on hover!) */
     .cand-icon-btn {
       position: relative;
@@ -442,15 +464,15 @@
             <h1>Recruiters Overview</h1>
             <p>Each recruiter row separates <strong>Assigned Candidates</strong> from <strong>Submitted Candidates</strong>, counted daily in <strong>EST</strong> (HRMS shifts remain on IST).</p>
           </div>
-          <button type="button" class="btn btn-orange btn-sm" onclick="document.getElementById('newUserBtn').click()">+ Add Recruiter</button>
+          <button type="button" class="btn btn-orange" onclick="document.getElementById('newUserBtn').click()">+ Add Recruiter</button>
         </div>
         <div class="card" style="margin-bottom:14px;padding:12px 16px;">
           <input type="search" id="adminRecSearch" class="form-input" placeholder="Search recruiters by name, email, assigned candidate, or submitted candidate..." />
         </div>
         <div class="table-wrap">
-          <table>
+          <table style="min-width:980px;">
             <thead>
-              <tr><th>Recruiter</th><th>Assigned Candidates</th><th>Submitted Candidates</th><th>Today (EST)</th><th>Total Submitted</th><th>HRMS Access</th><th>Status</th><th>Actions</th></tr>
+              <tr><th>Recruiter</th><th>Assigned Candidates</th><th>Submitted Candidates</th><th>Today (EST)</th><th>Total Submitted</th><th>HRMS Access</th><th>Status</th><th style="min-width:270px;">Actions</th></tr>
             </thead>
             <tbody id="adminRecruitersBody"></tbody>
           </table>
@@ -1373,14 +1395,14 @@
           <td><strong style="color:#4338ca;font-size:1rem;">${todaySubs.length}</strong><div style="font-size:0.66rem;color:var(--text-muted);">EST today</div></td>
           <td><strong style="color:#0284c7;font-size:1rem;">${subs.length}</strong></td>
           <td>
-            <button class="btn ${r.hrms_access ? 'btn-blue' : 'btn-outline-dark'} btn-sm" onclick="toggleHrmsAccess(${r.id}, ${!r.hrms_access})">${r.hrms_access ? 'HRMS: ON' : 'Grant HRMS'}</button>
+            <button type="button" class="btn ${r.hrms_access ? 'btn-blue' : 'btn-outline-dark'} rec-hrms-btn" onclick="toggleHrmsAccess(${r.id}, ${!r.hrms_access})">${r.hrms_access ? 'HRMS: ON' : 'Grant HRMS'}</button>
           </td>
           <td><span class="badge ${r.approval_status === 'Approved' ? 'badge-green' : (r.approval_status === 'Pending' ? 'badge-amber' : 'badge-red')}">${Ascenso.escapeHtml(r.approval_status || 'Approved')}</span></td>
           <td>
-            <div class="cand-icon-strip">
-              <a class="cand-icon-btn folder" href="/admin-recruiter-submissions.html?recruiter=${r.id}" aria-label="Submissions"><span class="material-symbols-rounded">folder_open</span><span class="ico-label">Submissions</span></a>
-              <button type="button" class="cand-icon-btn details" onclick="switchView('candidates');document.getElementById('adminCandRecFilter').value='${r.id}';renderAdminCandidates();" aria-label="Assigned Candidates"><span class="material-symbols-rounded">badge</span><span class="ico-label">Assigned</span></button>
-              <button type="button" class="cand-icon-btn edit" onclick="openEditUserModal(${r.id})" aria-label="Edit Recruiter"><span class="material-symbols-rounded">edit</span><span class="ico-label">Edit</span></button>
+            <div class="rec-act-strip">
+              <a class="rec-act-btn folder" href="/admin-recruiter-submissions.html?recruiter=${r.id}"><span class="material-symbols-rounded" aria-hidden="true">folder_open</span><span>Submissions</span></a>
+              <button type="button" class="rec-act-btn details" onclick="switchView('candidates');document.getElementById('adminCandRecFilter').value='${r.id}';renderAdminCandidates();"><span class="material-symbols-rounded" aria-hidden="true">badge</span><span>Assigned</span></button>
+              <button type="button" class="rec-act-btn edit" onclick="openEditUserModal(${r.id})"><span class="material-symbols-rounded" aria-hidden="true">edit</span><span>Edit</span></button>
             </div>
           </td>
         </tr>
