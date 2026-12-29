@@ -143,17 +143,33 @@ async function createSession(userId, userAgent = '', isHttps = false) {
   const rawToken = randomToken(32);
   const tokenHash = sha256(rawToken);
   const expiresAt = new Date(Date.now() + SESSION_TTL_HOURS * 3600 * 1000).toISOString();
+  const ua = String(userAgent).slice(0, 180);
+  // Prevent burst duplicate sessions from rapid double-clicks on Login (same user + same browser within 5s)
+  await db.batch([
+    {
+      sql: `UPDATE auth_audit_logs
+            SET status = 'Logged Out', logout_at = datetime('now'),
+                duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER))
+            WHERE user_id = ? AND status = 'Active' AND user_agent = ? AND login_at >= datetime('now', '-5 seconds')`,
+      args: [userId, ua],
+    },
+    {
+      sql: `DELETE FROM sessions
+            WHERE user_id = ? AND user_agent = ? AND created_at >= datetime('now', '-5 seconds')`,
+      args: [userId, ua],
+    },
+  ]);
   const sessRes = await db.prepare(`
     INSERT INTO sessions (user_id, token_hash, user_agent, expires_at)
     VALUES (?, ?, ?, ?)
-  `).run(userId, tokenHash, String(userAgent).slice(0, 180), expiresAt);
+  `).run(userId, tokenHash, ua, expiresAt);
   // Record real login event in auth_audit_logs
   const u = await db.prepare('SELECT email, full_name, role FROM users WHERE id = ?').get(userId);
   if (u) {
     await db.prepare(`
       INSERT INTO auth_audit_logs (user_id, session_id, email, full_name, role, user_agent, status)
       VALUES (?, ?, ?, ?, ?, ?, 'Active')
-    `).run(userId, sessRes.lastInsertRowid, u.email, u.full_name, u.role, String(userAgent).slice(0, 180));
+    `).run(userId, sessRes.lastInsertRowid, u.email, u.full_name, u.role, ua);
   }
   const secureAttr = isHttps ? '; Secure' : '';
   const cookie = `${SESSION_COOKIE}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax${secureAttr}; Max-Age=${SESSION_TTL_HOURS * 3600}`;
@@ -1469,27 +1485,88 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/admin/activity') {
-      const activeSessions = await db.prepare(`
-        SELECT s.id as session_id, s.user_id, s.user_agent, s.created_at as login_at, s.expires_at,
-               u.full_name, u.email, u.role,
-               a.last_seen_at,
-               MAX(0, CAST((julianday('now') - julianday(s.created_at)) * 86400 AS INTEGER)) as active_seconds
-        FROM sessions s
-        JOIN users u ON u.id = s.user_id
-        LEFT JOIN auth_audit_logs a ON a.session_id = s.id
-        ORDER BY s.id DESC
-      `).all();
+      const todayIst = getTodayISTDate();
+      const [activeRes, auditRes, liveShiftsRes, closedShiftsRes] = await db.batch([
+        {
+          sql: `SELECT s.id as session_id, s.user_id, s.user_agent, s.created_at as login_at, s.expires_at,
+                       u.full_name, u.email, u.role,
+                       a.last_seen_at,
+                       MAX(0, CAST((julianday('now') - julianday(s.created_at)) * 86400 AS INTEGER)) as active_seconds
+                FROM sessions s
+                JOIN users u ON u.id = s.user_id
+                LEFT JOIN auth_audit_logs a ON a.session_id = s.id
+                ORDER BY s.id DESC`,
+          args: [],
+        },
+        {
+          sql: `SELECT id, user_id, session_id, email, full_name, role, user_agent, login_at, last_seen_at, logout_at,
+                       CASE WHEN status = 'Active' THEN MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) ELSE duration_seconds END as duration_seconds,
+                       status
+                FROM auth_audit_logs
+                ORDER BY id DESC
+                LIMIT 100`,
+          args: [],
+        },
+        {
+          sql: `SELECT s.*,
+                       COALESCE((SELECT MAX(0, CAST((julianday('now') - julianday(b.break_start_at)) * 86400 AS INTEGER)) FROM hrms_breaks b WHERE b.shift_id = s.id AND (b.break_end_at = '' OR b.break_end_at IS NULL) ORDER BY b.id DESC LIMIT 1), 0) as active_break_seconds,
+                       MAX(0, CAST((julianday('now') - julianday(s.login_at)) * 86400 AS INTEGER)) as gross_seconds
+                FROM hrms_shifts s
+                WHERE s.status IN ('Working', 'On Break')
+                ORDER BY s.id DESC`,
+          args: [],
+        },
+        {
+          sql: `SELECT * FROM hrms_shifts
+                WHERE status = 'Logged Out'
+                ORDER BY id DESC
+                LIMIT 60`,
+          args: [],
+        },
+      ]);
 
-      const auditLogs = await db.prepare(`
-        SELECT id, user_id, session_id, email, full_name, role, user_agent, login_at, last_seen_at, logout_at,
-               CASE WHEN status = 'Active' THEN MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER)) ELSE duration_seconds END as duration_seconds,
-               status
-        FROM auth_audit_logs
-        ORDER BY id DESC
-        LIMIT 100
-      `).all();
+      const checkedOutToday = closedShiftsRes.rows.filter((s) => s.work_date === todayIst).length;
 
-      return sendJSON(res, 200, { activeSessions, auditLogs });
+      return sendJSON(res, 200, {
+        activeSessions: activeRes.rows,
+        auditLogs: auditRes.rows,
+        liveCheckIns: liveShiftsRes.rows,
+        recentCheckOuts: closedShiftsRes.rows,
+        checkedOutToday,
+        todayIst,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/sessions/cleanup-duplicates') {
+      // Keep the newest session per user (and always preserve the caller's own current session!)
+      const all = await db.prepare('SELECT id, user_id FROM sessions ORDER BY id DESC').all();
+      const keepIds = new Set([session.session_id]);
+      const seenUsers = new Set([session.id]);
+      const toRemove = [];
+      for (const r of all) {
+        if (keepIds.has(r.id)) continue;
+        if (!seenUsers.has(r.user_id)) {
+          seenUsers.add(r.user_id);
+          keepIds.add(r.id);
+        } else {
+          toRemove.push(r.id);
+        }
+      }
+      if (toRemove.length) {
+        const ph = toRemove.map(() => '?').join(',');
+        await db.batch([
+          {
+            sql: `UPDATE auth_audit_logs
+                  SET status = 'Revoked', logout_at = datetime('now'), last_seen_at = datetime('now'),
+                      duration_seconds = MAX(0, CAST((julianday('now') - julianday(login_at)) * 86400 AS INTEGER))
+                  WHERE session_id IN (${ph}) AND status = 'Active'`,
+            args: toRemove,
+          },
+          { sql: `DELETE FROM sessions WHERE id IN (${ph})`, args: toRemove },
+        ]);
+        toRemove.forEach((id) => heartbeatCache.delete(id));
+      }
+      return sendJSON(res, 200, { ok: true, removed: toRemove.length });
     }
 
     const adminSessMatch = pathname.match(/^\/api\/admin\/sessions\/(\d+)$/);

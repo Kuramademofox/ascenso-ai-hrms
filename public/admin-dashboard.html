@@ -423,27 +423,58 @@
       <section class="tab-view" id="view-activity">
         <div class="page-head">
           <div>
-            <h1>Sessions &amp; Login / Logout Activity</h1>
-            <p>Monitor live active user sessions, real login/logout timestamps, and total session durations from the database.</p>
+            <h1>Real-Time Check-In / Check-Out &amp; Sessions</h1>
+            <p>Live timer starts on Check-In (HRMS Clock In) and stops immediately on Check-Out. Auto-syncs every 15s while open.</p>
           </div>
-          <button type="button" class="btn btn-outline-dark btn-sm" id="refreshActivityBtn">Refresh Live Data</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span class="badge badge-green" id="liveSyncBadge">&#9679; LIVE &middot; 15s auto-sync</span>
+            <button type="button" class="btn btn-outline-dark btn-sm" id="cleanupDupSessBtn">Cleanup Duplicates</button>
+            <button type="button" class="btn btn-blue btn-sm" id="refreshActivityBtn">Refresh Now</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid" style="margin-bottom:18px;">
+          <div class="kpi-card"><div class="kpi-label">Checked In (Running)</div><div class="kpi-val green" id="sessKpiCheckedIn">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">On Break</div><div class="kpi-val orange" id="sessKpiOnBreak">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Checked Out Today</div><div class="kpi-val blue" id="sessKpiCheckedOut">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Browser Sessions</div><div class="kpi-val" id="sessKpiBrowser">0</div></div>
         </div>
 
         <div class="card" style="margin-bottom:16px;padding:12px 16px;">
-          <input type="search" id="activitySearch" class="form-input" placeholder="Search active sessions and login/logout history by name, email, role, or status..." />
+          <input type="search" id="activitySearch" class="form-input" placeholder="Search checked-in staff, check-out history, sessions, or emails..." />
         </div>
 
-        <h3 style="color:var(--indigo-950);margin:0 0 10px;">Live Active Sessions</h3>
+        <h3 style="color:var(--indigo-950);margin:0 0 10px;">&#9679; Currently Checked In (Live Timers Running)</h3>
+        <div class="table-wrap" style="margin-bottom:24px;">
+          <table>
+            <thead>
+              <tr><th>Employee</th><th>Date</th><th>Checked In (IST)</th><th>Live Work Time</th><th>Break Time</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody id="liveCheckInsBody"></tbody>
+          </table>
+        </div>
+
+        <h3 style="color:var(--indigo-950);margin:0 0 10px;">&#9632; Checked-Out History (Timer Stopped)</h3>
+        <div class="table-wrap" style="margin-bottom:28px;">
+          <table>
+            <thead>
+              <tr><th>Employee</th><th>Date</th><th>Check In (IST)</th><th>Check Out (IST)</th><th>Break Time</th><th>Final Work Duration</th><th>Status</th></tr>
+            </thead>
+            <tbody id="recentCheckOutsBody"></tbody>
+          </table>
+        </div>
+
+        <h3 style="color:var(--indigo-950);margin:0 0 10px;">Open Browser Sessions</h3>
         <div class="table-wrap" style="margin-bottom:26px;">
           <table>
             <thead>
-              <tr><th>User</th><th>Email</th><th>Role</th><th>Logged In At</th><th>Active Duration</th><th>Device / Browser</th><th>Action</th></tr>
+              <tr><th>User</th><th>Email</th><th>Role</th><th>Logged In At</th><th>Session Age</th><th>Device / Browser</th><th>Action</th></tr>
             </thead>
             <tbody id="activeSessionsBody"></tbody>
           </table>
         </div>
 
-        <h3 style="color:var(--indigo-950);margin:0 0 10px;">Login / Logout History</h3>
+        <h3 style="color:var(--indigo-950);margin:0 0 10px;">Website Login / Logout Audit Log</h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1407,7 +1438,14 @@
 
     function renderActivityPanel(data) {
       if (data) activityCache = data;
+      const nowMs = Date.now();
       const q = (document.getElementById('activitySearch')?.value || '').trim().toLowerCase();
+      const liveIns = q
+        ? (activityCache.liveCheckIns || []).filter((s) => `${s.employee_name} ${s.email} ${s.work_date} ${s.status}`.toLowerCase().includes(q))
+        : (activityCache.liveCheckIns || []);
+      const checkOuts = q
+        ? (activityCache.recentCheckOuts || []).filter((s) => `${s.employee_name} ${s.email} ${s.work_date} ${s.status}`.toLowerCase().includes(q))
+        : (activityCache.recentCheckOuts || []);
       const filteredActive = q
         ? (activityCache.activeSessions || []).filter((s) => `${s.full_name} ${s.email} ${s.role} ${s.user_agent || ''}`.toLowerCase().includes(q))
         : (activityCache.activeSessions || []);
@@ -1415,6 +1453,58 @@
         ? (activityCache.auditLogs || []).filter((l) => `${l.full_name} ${l.email} ${l.role} ${l.status}`.toLowerCase().includes(q))
         : (activityCache.auditLogs || []);
 
+      // Update real-time KPI counts
+      const allLive = activityCache.liveCheckIns || [];
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('sessKpiCheckedIn', allLive.length);
+      setTxt('sessKpiOnBreak', allLive.filter((s) => s.status === 'On Break').length);
+      setTxt('sessKpiCheckedOut', activityCache.checkedOutToday ?? 0);
+      setTxt('sessKpiBrowser', (activityCache.activeSessions || []).length);
+
+      // 1. Live Checked-In Shifts (real-time running timers!)
+      const liveBody = document.getElementById('liveCheckInsBody');
+      if (liveBody) {
+        if (!liveIns.length) {
+          liveBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:22px;">No one is currently checked in right now. Timers start automatically when staff clock in.</td></tr>';
+        } else {
+          liveBody.innerHTML = liveIns.map((s) => {
+            const onBreak = s.status === 'On Break';
+            const totalBrk = Number(s.total_break_seconds || 0) + (onBreak ? Number(s.active_break_seconds || 0) : 0);
+            const netWork = Math.max(0, Number(s.gross_seconds || 0) - totalBrk);
+            return `
+              <tr>
+                <td><strong>${Ascenso.escapeHtml(s.employee_name)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(s.email)}</div></td>
+                <td style="font-size:0.8rem;">${Ascenso.escapeHtml(s.work_date)}</td>
+                <td style="font-size:0.8rem;"><strong>${Ascenso.escapeHtml(s.login_ist)}</strong></td>
+                <td><strong class="live-duration" data-base-sec="${netWork}" data-loaded-at="${nowMs}" data-paused="${onBreak ? '1' : '0'}" style="color:${onBreak ? '#b45309' : '#059669'};">${formatDuration(netWork)}</strong>${onBreak ? ' <span style="font-size:0.68rem;color:#b45309;">(paused)</span>' : ''}</td>
+                <td><strong class="live-duration" data-base-sec="${totalBrk}" data-loaded-at="${nowMs}" data-paused="${onBreak ? '0' : '1'}" style="color:${onBreak ? '#dc2626' : 'var(--text-secondary)'};">${formatDuration(totalBrk)}</strong></td>
+                <td><span class="badge ${onBreak ? 'badge-amber' : 'badge-green'}">${onBreak ? 'On Break' : 'Checked In'}</span></td>
+                <td><button type="button" class="btn btn-danger-outline btn-sm" onclick="adminForceClockOut(${s.id})">Check Out (Stop)</button></td>
+              </tr>`;
+          }).join('');
+        }
+      }
+
+      // 2. Checked-Out History (frozen stopped durations!)
+      const outBody = document.getElementById('recentCheckOutsBody');
+      if (outBody) {
+        if (!checkOuts.length) {
+          outBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">No completed check-outs recorded yet.</td></tr>';
+        } else {
+          outBody.innerHTML = checkOuts.map((s) => `
+            <tr>
+              <td><strong>${Ascenso.escapeHtml(s.employee_name)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(s.email)}</div></td>
+              <td style="font-size:0.8rem;">${Ascenso.escapeHtml(s.work_date)}</td>
+              <td style="font-size:0.8rem;">${Ascenso.escapeHtml(s.login_ist)}</td>
+              <td style="font-size:0.8rem;"><strong>${Ascenso.escapeHtml(s.logout_ist || '—')}</strong></td>
+              <td style="font-size:0.8rem;">${formatDuration(s.total_break_seconds)}</td>
+              <td><strong style="color:var(--indigo-950);">${formatDuration(s.net_work_seconds)}</strong></td>
+              <td><span class="badge badge-slate">Checked Out</span></td>
+            </tr>`).join('');
+        }
+      }
+
+      // 3. Browser Sessions
       const activeBody = document.getElementById('activeSessionsBody');
       if (!filteredActive.length) {
         activeBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">No matching active sessions.</td></tr>';
@@ -1425,7 +1515,7 @@
             <td>${Ascenso.escapeHtml(s.email)}</td>
             <td><span class="badge ${s.role === 'admin' ? 'badge-orange' : (s.role === 'co_admin' ? 'badge-amber' : (s.role === 'recruiter' ? 'badge-blue' : 'badge-slate'))}">${Ascenso.escapeHtml(s.role === 'co_admin' ? 'Co-Admin' : s.role)}</span></td>
             <td style="font-size:0.78rem;">${formatDateTime(s.login_at)}</td>
-            <td><strong class="live-duration" data-base-sec="${Number(s.active_seconds) || 0}" data-loaded-at="${Date.now()}" style="color:#059669;">${formatDuration(s.active_seconds)}</strong></td>
+            <td><strong class="live-duration" data-base-sec="${Number(s.active_seconds) || 0}" data-loaded-at="${nowMs}" data-paused="0" style="color:#059669;">${formatDuration(s.active_seconds)}</strong></td>
             <td style="font-size:0.74rem;color:var(--text-muted);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${Ascenso.escapeHtml(s.user_agent || '')}">${Ascenso.escapeHtml(s.user_agent || 'Browser')}</td>
             <td>
               ${s.session_id !== authState.currentSessionId
@@ -1455,6 +1545,7 @@
       clearInterval(activityTickTimer);
       activityTickTimer = setInterval(() => {
         document.querySelectorAll('.live-duration').forEach((el) => {
+          if (el.dataset.paused === '1') return;
           const baseSec = Number(el.dataset.baseSec) || 0;
           const elapsed = Math.floor((Date.now() - Number(el.dataset.loadedAt)) / 1000);
           el.textContent = formatDuration(baseSec + elapsed);
@@ -1467,8 +1558,30 @@
     document.getElementById('refreshActivityBtn').addEventListener('click', async () => {
       const data = await Ascenso.api('/api/admin/activity');
       renderActivityPanel(data);
-      Ascenso.showToast('Activity refreshed', 'success');
+      Ascenso.showToast('Live check-in data refreshed', 'success');
     });
+
+    document.getElementById('cleanupDupSessBtn').addEventListener('click', async () => {
+      if (!confirm('Close older duplicate browser sessions (keeps each user\'s newest session & your current tab)?')) return;
+      try {
+        const res = await Ascenso.api('/api/admin/sessions/cleanup-duplicates', { method: 'POST' });
+        Ascenso.showToast(`Removed ${res.removed} duplicate session(s)!`, 'success');
+        const data = await Ascenso.api('/api/admin/activity');
+        renderActivityPanel(data);
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    });
+
+    // Auto-refresh live check-ins every 15s ONLY while Sessions tab is active
+    setInterval(async () => {
+      if (!document.getElementById('view-activity')?.classList.contains('active')) return;
+      if (document.hidden) return;
+      try {
+        const data = await Ascenso.api('/api/admin/activity');
+        renderActivityPanel(data);
+      } catch {}
+    }, 15000);
 
     window.forceLogoutSession = async function (sid) {
       if (!confirm('Force logout this active session?')) return;
