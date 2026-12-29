@@ -15,10 +15,15 @@
     return 'badge-red';
   }
 
-  function copyLink(id) {
-    const url = `${location.origin}/ai-interview.html?id=${id}`;
+  function studioUrl(id, token, extra = '') {
+    const t = token ? `&t=${encodeURIComponent(token)}` : '';
+    return `/ai-interview.html?id=${id}${t}${extra}`;
+  }
+
+  function copyLink(id, token) {
+    const url = `${location.origin}${studioUrl(id, token)}`;
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(url).then(() => window.Ascenso.showToast('Interview link copied!', 'success')).catch(() => prompt('Copy link:', url));
+      navigator.clipboard.writeText(url).then(() => window.Ascenso.showToast('Direct interview link copied (no login needed)!', 'success')).catch(() => prompt('Copy link:', url));
     } else {
       prompt('Copy link:', url);
     }
@@ -118,15 +123,15 @@
                     <strong style="color:var(--indigo-950);font-size:0.98rem;display:block;">${esc(m.job_role)}</strong>
                     <div style="font-size:0.8rem;color:var(--text-secondary);margin:3px 0 12px;">${esc(m.candidate_name)}${m.company_name ? ' &middot; ' + esc(m.company_name) : ''}</div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                      <a href="/ai-interview.html?id=${m.id}" class="btn btn-orange btn-sm">Open Studio &rarr;</a>
-                      ${mode !== 'candidate' ? `<button type="button" class="btn btn-outline-dark btn-sm ai-copy-btn" data-id="${m.id}">Copy Link</button>` : ''}
+                      <a href="${studioUrl(m.id, m.invite_token)}" class="btn btn-orange btn-sm">Open Studio &rarr;</a>
+                      ${mode !== 'candidate' ? `<button type="button" class="btn btn-outline-dark btn-sm ai-copy-btn" data-id="${m.id}" data-token="${esc(m.invite_token || '')}">Copy Link</button>` : ''}
                     </div>
                   </div>
                 `).join('')}
               </div>
             </div>
           `;
-          pendingBox.querySelectorAll('.ai-copy-btn').forEach((b) => b.addEventListener('click', () => copyLink(b.dataset.id)));
+          pendingBox.querySelectorAll('.ai-copy-btn').forEach((b) => b.addEventListener('click', () => copyLink(b.dataset.id, b.dataset.token)));
         }
       }
 
@@ -149,8 +154,8 @@
             <td>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${isAssigned
-                  ? `<a href="/ai-interview.html?id=${m.id}" class="btn btn-orange btn-sm">Launch &rarr;</a><button type="button" class="btn btn-outline-dark btn-sm ai-copy-btn" data-id="${m.id}">Copy Link</button>`
-                  : `<a href="/ai-interview.html?id=${m.id}&view=report" class="btn btn-blue btn-sm">View Report &rarr;</a>`}
+                  ? `<a href="${studioUrl(m.id, m.invite_token)}" class="btn btn-orange btn-sm">Launch &rarr;</a><button type="button" class="btn btn-outline-dark btn-sm ai-copy-btn" data-id="${m.id}" data-token="${esc(m.invite_token || '')}">Copy Link</button>`
+                  : `<a href="${studioUrl(m.id, m.invite_token, '&view=report')}" class="btn btn-blue btn-sm">View Report &rarr;</a>`}
                 <button type="button" class="btn btn-danger-outline btn-sm ai-del-btn" data-id="${m.id}">Delete</button>
               </div>
             </td>
@@ -158,7 +163,7 @@
         `;
       }).join('');
 
-      body.querySelectorAll('.ai-copy-btn').forEach((b) => b.addEventListener('click', () => copyLink(b.dataset.id)));
+      body.querySelectorAll('.ai-copy-btn').forEach((b) => b.addEventListener('click', () => copyLink(b.dataset.id, b.dataset.token)));
       body.querySelectorAll('.ai-del-btn').forEach((b) => {
         b.addEventListener('click', async () => {
           if (!confirm('Delete this AI interview record?')) return;

@@ -52,6 +52,7 @@
       });
       const params = new URLSearchParams(location.search);
       const assignedId = params.get('id') ? Number(params.get('id')) : null;
+      const inviteToken = (params.get('t') || '').trim();
       const reportOnly = params.get('view') === 'report';
       const esc = Ascenso.escapeHtml;
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -451,16 +452,23 @@
           Ascenso.api('/api/auth/me').catch(() => null),
           Ascenso.api('/api/mock-interview/config').catch(() => ({ liveEnabled: false })),
         ]);
-        if (!me || !me.user) {
+        const hasInviteLink = Boolean(assignedId && inviteToken);
+        if ((!me || !me.user) && !hasInviteLink) {
           location.href = '/candidate-login.html';
           return;
         }
-        S.user = me.user;
-        backDashBtn.href = me.user.role === 'admin' || me.user.role === 'co_admin'
-          ? '/admin-dashboard.html'
-          : (me.user.role === 'recruiter' ? '/recruiter-dashboard.html' : '/candidate-dashboard.html');
-        S.form.candidateName = me.user.full_name || '';
-        S.form.candidateEmail = me.user.role === 'candidate' ? me.user.email : '';
+        if (me && me.user) {
+          S.user = me.user;
+          backDashBtn.href = me.user.role === 'admin' || me.user.role === 'co_admin'
+            ? '/admin-dashboard.html'
+            : (me.user.role === 'recruiter' ? '/recruiter-dashboard.html' : '/candidate-dashboard.html');
+          S.form.candidateName = me.user.full_name || '';
+          S.form.candidateEmail = me.user.role === 'candidate' ? me.user.email : '';
+        } else {
+          S.user = null;
+          backDashBtn.style.display = 'none';
+          backDashBtn.href = '/';
+        }
 
         S.liveEnabled = Boolean(cfg.liveEnabled);
         if (S.liveEnabled) {
@@ -474,7 +482,8 @@
 
         if (assignedId) {
           try {
-            const data = await Ascenso.api(`/api/mock-interview/${assignedId}`);
+            const qTok = inviteToken ? `?t=${encodeURIComponent(inviteToken)}` : '';
+            const data = await Ascenso.api(`/api/mock-interview/${assignedId}${qTok}`);
             const iv = data.interview;
             if (reportOnly || iv.status === 'Completed') {
               S.report = {
@@ -517,6 +526,10 @@
             S.persona = iv.voice_persona || 'Aoede';
           } catch (err) {
             Ascenso.showToast(err.message, 'error');
+            if (!S.user) {
+              root.innerHTML = `<div class="st-report"><div class="st-report-card" style="text-align:center;padding:42px 24px;"><h2>Invalid or expired interview link</h2><p style="color:var(--st-sub);margin:8px 0 18px;font-size:0.9rem;">Please ask your recruiter or admin for a fresh invite link.</p><a href="/" class="st-btn st-btn-primary">Go to Home</a></div></div>`;
+              return;
+            }
           }
         }
 
@@ -553,7 +566,7 @@
         // 2. Fetch ephemeral token + mic stream + camera ALL IN PARALLEL (eliminates 4-6s waterfall!)
         const tokenPromise = Ascenso.api('/api/mock-interview/live/token', {
           method: 'POST',
-          body: { ...S.form, voicePersona: S.persona },
+          body: { ...S.form, voicePersona: S.persona, inviteToken },
         });
         const micPromise = navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -719,6 +732,7 @@
             method: 'POST',
             body: {
               mockInterviewId: S.form.mockInterviewId,
+              inviteToken,
               candidateName: S.form.candidateName,
               candidateEmail: S.form.candidateEmail,
               candidateUserId: S.form.candidateUserId,
@@ -749,7 +763,7 @@
         try {
           const data = await Ascenso.api('/api/mock-interview/start', {
             method: 'POST',
-            body: { ...S.form },
+            body: { ...S.form, inviteToken },
           });
           S.classic = data;
           S.qIdx = 0;
@@ -1030,7 +1044,7 @@
           if (!ev) {
             try { window.speechSynthesis?.cancel(); const u = new SpeechSynthesisUtterance(q.prompt); window.speechSynthesis?.speak(u); } catch {}
             const sendAns = async (ans) => {
-              const r = await Ascenso.api('/api/mock-interview/evaluate-answer', { method: 'POST', body: { question: q, answer: ans, jdKeywords: S.classic.jdKeywords } });
+              const r = await Ascenso.api('/api/mock-interview/evaluate-answer', { method: 'POST', body: { question: q, answer: ans, jdKeywords: S.classic.jdKeywords, mockInterviewId: S.form.mockInterviewId, inviteToken } });
               S.answers.push({ questionId: q.id, answer: ans });
               S.currentEval = r.evaluation;
               render();
@@ -1055,7 +1069,7 @@
               if (S.qIdx + 1 < qs.length) { S.qIdx += 1; S.currentEval = null; render(); return; }
               const rep = await Ascenso.api('/api/mock-interview/complete', {
                 method: 'POST',
-                body: { ...S.classic, answers: S.answers, durationSeconds: Math.round((Date.now() - S.startedAt) / 1000) },
+                body: { ...S.classic, mockInterviewId: S.form.mockInterviewId, inviteToken, answers: S.answers, durationSeconds: Math.round((Date.now() - S.startedAt) / 1000) },
               });
               S.report = rep;
               S.phase = 'report';
@@ -1082,7 +1096,7 @@
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   <button type="button" class="st-btn" onclick="window.print()">${msIcon('print')}Print / PDF</button>
-                  <a href="${backDashBtn.href}" class="st-btn st-btn-primary">Done ${msIcon('arrow_forward')}</a>
+                  <a href="${S.user ? backDashBtn.href : '/'}" class="st-btn st-btn-primary">${S.user ? 'Done' : 'Finish'} ${msIcon('arrow_forward')}</a>
                 </div>
               </div>
 

@@ -21,6 +21,8 @@ const {
   decryptField,
   extractSSNLast4,
   maskSSN,
+  signInterviewToken,
+  verifyInterviewToken,
 } = require('./lib/auth');
 const { analyzeResume } = require('./lib/ats');
 const { extractTextFromBuffer, extractTextFromFile } = require('./lib/resumeParser');
@@ -3108,10 +3110,10 @@ async function handleAPI(req, res, url) {
     }
   }
 
-  // ---------- ROBOTIC AI MOCK INTERVIEW (CANDIDATE, RECRUITER, ADMIN) ----------
+  // ---------- ROBOTIC AI MOCK INTERVIEW (AUTH OR SIGNED ZERO-LOGIN INVITE LINK) ----------
   if (pathname.startsWith('/api/mock-interview')) {
     const session = await getAuthenticatedSession(req);
-    if (!session) return sendJSON(res, 401, { error: 'Please sign in to use AI Mock Interview.' });
+    const urlToken = String(url.searchParams.get('t') || '').trim();
 
     if (method === 'GET' && pathname === '/api/mock-interview/config') {
       return sendJSON(res, 200, {
@@ -3121,6 +3123,7 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'POST' && pathname === '/api/mock-interview/assign') {
+      if (!session) return sendJSON(res, 401, { error: 'Please sign in to assign AI interviews.' });
       if (session.role !== 'admin' && session.role !== 'co_admin') {
         return sendJSON(res, 403, { error: 'Only Admins can assign AI interviews to candidates.' });
       }
@@ -3197,7 +3200,8 @@ async function handleAPI(req, res, url) {
       const host = String(req.headers.host || 'ascenso-ai-hrms.vercel.app');
       const proto = host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https';
       const siteOrigin = `${proto}://${host}`;
-      const studioLink = `${siteOrigin}/ai-interview.html?id=${ins.lastInsertRowid}`;
+      const inviteToken = signInterviewToken(ins.lastInsertRowid, candidateEmail);
+      const studioLink = `${siteOrigin}/ai-interview.html?id=${ins.lastInsertRowid}&t=${inviteToken}`;
       let emailResult = { sent: false, to: candidateEmail || '' };
       if (candidateEmail) {
         emailResult = await sendInterviewInviteEmail({
@@ -3218,6 +3222,8 @@ async function handleAPI(req, res, url) {
 
       return sendJSON(res, 201, {
         id: ins.lastInsertRowid,
+        inviteToken,
+        studioLink,
         status: 'Assigned',
         candidateName,
         candidateEmail,
@@ -3237,11 +3243,12 @@ async function handleAPI(req, res, url) {
         return sendJSON(res, 503, { error: 'GEMINI_API_KEY is not configured on this server yet.' });
       }
       const body = await readJSONBody(req);
+      const inviteToken = String(body.inviteToken || urlToken || '').trim();
       let ctx = {
         mockInterviewId: body.mockInterviewId ? Number(body.mockInterviewId) : null,
-        candidateName: String(body.candidateName || session.full_name || 'Candidate').trim(),
-        candidateEmail: String(body.candidateEmail || (session.role === 'candidate' ? session.email : '')).trim().toLowerCase(),
-        candidateUserId: body.candidateUserId ? Number(body.candidateUserId) : (session.role === 'candidate' ? session.id : null),
+        candidateName: String(body.candidateName || session?.full_name || 'Candidate').trim(),
+        candidateEmail: String(body.candidateEmail || (session?.role === 'candidate' ? session.email : '')).trim().toLowerCase(),
+        candidateUserId: body.candidateUserId ? Number(body.candidateUserId) : (session?.role === 'candidate' ? session.id : null),
         applicationId: body.applicationId ? Number(body.applicationId) : null,
         jobRole: String(body.role || body.jobRole || '').trim(),
         companyName: String(body.company || body.companyName || '').trim(),
@@ -3254,11 +3261,17 @@ async function handleAPI(req, res, url) {
       if (ctx.mockInterviewId) {
         const row = await db.prepare('SELECT * FROM mock_interviews WHERE id = ?').get(ctx.mockInterviewId);
         if (!row) return sendJSON(res, 404, { error: 'Assigned AI interview not found.' });
-        const isAdmin = session.role === 'admin' || session.role === 'co_admin';
-        const isOwner = row.conducted_by_user_id === session.id;
-        const isCand = row.candidate_user_id === session.id || (row.candidate_email && row.candidate_email.toLowerCase() === session.email.toLowerCase());
-        if (!isAdmin && !isOwner && !isCand && session.role !== 'recruiter') {
-          return sendJSON(res, 403, { error: 'Access denied for this interview.' });
+        const hasValidInvite = verifyInterviewToken(row.id, row.candidate_email, inviteToken);
+        if (!session && !hasValidInvite) {
+          return sendJSON(res, 401, { error: 'This interview link is invalid or expired. Please request a new link.' });
+        }
+        if (session && !hasValidInvite) {
+          const isAdmin = session.role === 'admin' || session.role === 'co_admin';
+          const isOwner = row.conducted_by_user_id === session.id;
+          const isCand = row.candidate_user_id === session.id || (row.candidate_email && row.candidate_email.toLowerCase() === session.email.toLowerCase());
+          if (!isAdmin && !isOwner && !isCand && session.role !== 'recruiter') {
+            return sendJSON(res, 403, { error: 'Access denied for this interview.' });
+          }
         }
         ctx = {
           ...ctx,
@@ -3273,6 +3286,8 @@ async function handleAPI(req, res, url) {
           roundType: row.round_type || 'Technical Screening',
           voicePersona: row.voice_persona || ctx.voicePersona,
         };
+      } else if (!session) {
+        return sendJSON(res, 401, { error: 'Please sign in or open your assigned interview link.' });
       } else if (ctx.applicationId) {
         const app = await db.prepare(`
           SELECT ${APP_LIST_COLS_SQL}, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
@@ -3301,12 +3316,13 @@ async function handleAPI(req, res, url) {
     if (method === 'POST' && pathname === '/api/mock-interview/live/complete') {
       const body = await readJSONBody(req);
       const mockInterviewId = body.mockInterviewId ? Number(body.mockInterviewId) : null;
+      const inviteToken = String(body.inviteToken || urlToken || '').trim();
       const transcript = Array.isArray(body.transcript) ? body.transcript : [];
       const durationSeconds = Math.max(0, Math.round(Number(body.durationSeconds || 0)));
 
-      let candidateName = String(body.candidateName || session.full_name || 'Candidate').trim();
-      let candidateEmail = String(body.candidateEmail || (session.role === 'candidate' ? session.email : '')).trim().toLowerCase();
-      let candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : (session.role === 'candidate' ? session.id : null);
+      let candidateName = String(body.candidateName || session?.full_name || 'Candidate').trim();
+      let candidateEmail = String(body.candidateEmail || (session?.role === 'candidate' ? session.email : '')).trim().toLowerCase();
+      let candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : (session?.role === 'candidate' ? session.id : null);
       let applicationId = body.applicationId ? Number(body.applicationId) : null;
       let jobRole = String(body.jobRole || '').trim();
       let companyName = String(body.companyName || '').trim();
@@ -3318,7 +3334,12 @@ async function handleAPI(req, res, url) {
       let existingRow = null;
       if (mockInterviewId) {
         existingRow = await db.prepare('SELECT * FROM mock_interviews WHERE id = ?').get(mockInterviewId);
+        if (!existingRow && !session) return sendJSON(res, 401, { error: 'Invalid interview link.' });
         if (existingRow) {
+          const hasValidInvite = verifyInterviewToken(existingRow.id, existingRow.candidate_email, inviteToken);
+          if (!session && !hasValidInvite) {
+            return sendJSON(res, 401, { error: 'This interview link is invalid or expired.' });
+          }
           candidateName = existingRow.candidate_name;
           candidateEmail = existingRow.candidate_email;
           candidateUserId = existingRow.candidate_user_id;
@@ -3330,6 +3351,8 @@ async function handleAPI(req, res, url) {
           roundType = existingRow.round_type || roundType;
           voicePersona = existingRow.voice_persona || voicePersona;
         }
+      } else if (!session) {
+        return sendJSON(res, 401, { error: 'Please sign in or open your assigned interview link.' });
       }
 
       if (!jobRole) {
@@ -3443,16 +3466,35 @@ async function handleAPI(req, res, url) {
 
     if (method === 'POST' && pathname === '/api/mock-interview/start') {
       const body = await readJSONBody(req);
+      const mockInterviewId = body.mockInterviewId ? Number(body.mockInterviewId) : null;
+      const inviteToken = String(body.inviteToken || urlToken || '').trim();
       let jobRole = String(body.role || '').trim();
       let companyName = String(body.company || '').trim();
       let jdText = String(body.jdText || '').trim();
       let experienceYears = Number(body.experienceYears || 0);
-      let candidateName = String(body.candidateName || session.full_name || 'Candidate').trim();
-      let candidateEmail = String(body.candidateEmail || (session.role === 'candidate' ? session.email : '')).trim().toLowerCase();
-      let candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : (session.role === 'candidate' ? session.id : null);
+      let candidateName = String(body.candidateName || session?.full_name || 'Candidate').trim();
+      let candidateEmail = String(body.candidateEmail || (session?.role === 'candidate' ? session.email : '')).trim().toLowerCase();
+      let candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : (session?.role === 'candidate' ? session.id : null);
       let applicationId = body.applicationId ? Number(body.applicationId) : null;
 
-      if (applicationId) {
+      if (mockInterviewId && !session) {
+        const mRow = await db.prepare('SELECT * FROM mock_interviews WHERE id = ?').get(mockInterviewId);
+        if (!mRow || !verifyInterviewToken(mRow.id, mRow.candidate_email, inviteToken)) {
+          return sendJSON(res, 401, { error: 'Please sign in or open a valid assigned interview link.' });
+        }
+        jobRole = mRow.job_role || jobRole;
+        companyName = mRow.company_name || companyName;
+        jdText = mRow.jd_text || jdText;
+        experienceYears = Number(mRow.experience_years || experienceYears || 0);
+        candidateName = mRow.candidate_name || candidateName;
+        candidateEmail = String(mRow.candidate_email || candidateEmail || '').toLowerCase();
+        candidateUserId = mRow.candidate_user_id || candidateUserId;
+        applicationId = mRow.application_id || applicationId;
+      } else if (!session) {
+        return sendJSON(res, 401, { error: 'Please sign in to start AI Mock Interview.' });
+      }
+
+      if (applicationId && session) {
         const app = await db.prepare(`
           SELECT ${APP_LIST_COLS_SQL}, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
                  COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as effective_jd
@@ -3489,6 +3531,7 @@ async function handleAPI(req, res, url) {
       });
 
       return sendJSON(res, 200, {
+        mockInterviewId,
         candidateName,
         candidateEmail,
         candidateUserId,
@@ -3504,60 +3547,122 @@ async function handleAPI(req, res, url) {
 
     if (method === 'POST' && pathname === '/api/mock-interview/evaluate-answer') {
       const body = await readJSONBody(req);
+      if (!session) {
+        const mId = body.mockInterviewId ? Number(body.mockInterviewId) : null;
+        const mRow = mId ? await db.prepare('SELECT id, candidate_email FROM mock_interviews WHERE id = ?').get(mId) : null;
+        if (!mRow || !verifyInterviewToken(mRow.id, mRow.candidate_email, body.inviteToken || urlToken)) {
+          return sendJSON(res, 401, { error: 'Please sign in or use a valid interview link.' });
+        }
+      }
       const evaluation = evaluateMockAnswer(body.question || {}, body.answer || '', body.jdKeywords || []);
       return sendJSON(res, 200, { evaluation });
     }
 
     if (method === 'POST' && pathname === '/api/mock-interview/complete') {
       const body = await readJSONBody(req);
+      const mockInterviewId = body.mockInterviewId ? Number(body.mockInterviewId) : null;
+      const inviteToken = String(body.inviteToken || urlToken || '').trim();
       const questions = Array.isArray(body.questions) ? body.questions : [];
       const answers = Array.isArray(body.answers) ? body.answers : [];
       const jobRole = String(body.jobRole || '').trim();
       if (!jobRole || !questions.length) {
         return sendJSON(res, 400, { error: 'Job role and questions are required to save a mock interview.' });
       }
-      const candidateName = String(body.candidateName || session.full_name || 'Candidate').trim();
-      const candidateEmail = String(body.candidateEmail || (session.role === 'candidate' ? session.email : '')).trim().toLowerCase();
-      const candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : (session.role === 'candidate' ? session.id : null);
-      const applicationId = body.applicationId ? Number(body.applicationId) : null;
-      const companyName = String(body.companyName || '').trim();
-      const experienceYears = Number(body.experienceYears || 0);
-      const jdText = String(body.jdText || '').trim();
+      const existingRow = mockInterviewId
+        ? await db.prepare('SELECT * FROM mock_interviews WHERE id = ?').get(mockInterviewId)
+        : null;
+      const hasValidInvite = existingRow && verifyInterviewToken(existingRow.id, existingRow.candidate_email, inviteToken);
+      if (!session && !hasValidInvite) {
+        return sendJSON(res, 401, { error: 'Please sign in or open a valid assigned interview link.' });
+      }
+      const candidateName = String(existingRow?.candidate_name || body.candidateName || session?.full_name || 'Candidate').trim();
+      const candidateEmail = String(existingRow?.candidate_email || body.candidateEmail || (session?.role === 'candidate' ? session.email : '')).trim().toLowerCase();
+      const candidateUserId = existingRow?.candidate_user_id ?? (body.candidateUserId ? Number(body.candidateUserId) : (session?.role === 'candidate' ? session.id : null));
+      const applicationId = existingRow?.application_id ?? (body.applicationId ? Number(body.applicationId) : null);
+      const companyName = String(existingRow?.company_name || body.companyName || '').trim();
+      const experienceYears = Number(existingRow?.experience_years ?? body.experienceYears ?? 0);
+      const jdText = String(existingRow?.jd_text || body.jdText || '').trim();
       const durationSeconds = Math.max(0, Math.round(Number(body.durationSeconds || 0)));
 
       const report = evaluateMockSession(questions, answers, jdText, jobRole);
+      const completedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
-      const ins = await db.prepare(`
-        INSERT INTO mock_interviews (
-          conducted_by_user_id, conducted_by_role, candidate_user_id, candidate_name, candidate_email,
-          application_id, job_role, company_name, experience_years, jd_text,
-          questions_json, answers_json, overall_score, technical_score, communication_score,
-          clarity_score, verdict, summary_feedback, duration_seconds
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        session.id,
-        session.role,
-        candidateUserId,
-        candidateName,
-        candidateEmail,
-        applicationId,
-        jobRole,
-        companyName,
-        experienceYears,
-        jdText,
-        JSON.stringify(questions),
-        JSON.stringify(report.details),
-        report.overallScore,
-        report.technicalScore,
-        report.communicationScore,
-        report.clarityScore,
-        report.verdict,
-        report.summaryFeedback,
-        durationSeconds
-      );
+      let savedId = existingRow ? existingRow.id : null;
+      if (existingRow) {
+        await db.batch([
+          {
+            sql: `UPDATE mock_interviews
+                  SET status = 'Completed',
+                      questions_json = ?,
+                      answers_json = ?,
+                      overall_score = ?,
+                      technical_score = ?,
+                      communication_score = ?,
+                      clarity_score = ?,
+                      verdict = ?,
+                      summary_feedback = ?,
+                      duration_seconds = ?,
+                      ai_engine = 'classic-qa',
+                      completed_at = ?
+                  WHERE id = ?`,
+            args: [
+              JSON.stringify(questions),
+              JSON.stringify(report.details),
+              report.overallScore,
+              report.technicalScore,
+              report.communicationScore,
+              report.clarityScore,
+              report.verdict,
+              report.summaryFeedback,
+              durationSeconds,
+              completedAt,
+              existingRow.id,
+            ],
+          },
+          {
+            sql: `INSERT INTO notifications (recipient_role, type, title, message, related_user_id)
+                  VALUES ('admin', 'ai_interview_done', ?, ?, ?)`,
+            args: [
+              `AI Interview Completed: ${candidateName}`,
+              `${candidateName} finished ${jobRole} (Classic Q&A) — Score: ${report.overallScore}% (${report.verdict}).`,
+              candidateUserId,
+            ],
+          },
+        ]);
+      } else {
+        const ins = await db.prepare(`
+          INSERT INTO mock_interviews (
+            conducted_by_user_id, conducted_by_role, candidate_user_id, candidate_name, candidate_email,
+            application_id, job_role, company_name, experience_years, jd_text,
+            questions_json, answers_json, overall_score, technical_score, communication_score,
+            clarity_score, verdict, summary_feedback, duration_seconds
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          session.id,
+          session.role,
+          candidateUserId,
+          candidateName,
+          candidateEmail,
+          applicationId,
+          jobRole,
+          companyName,
+          experienceYears,
+          jdText,
+          JSON.stringify(questions),
+          JSON.stringify(report.details),
+          report.overallScore,
+          report.technicalScore,
+          report.communicationScore,
+          report.clarityScore,
+          report.verdict,
+          report.summaryFeedback,
+          durationSeconds
+        );
+        savedId = ins.lastInsertRowid;
+      }
 
-      return sendJSON(res, 201, {
-        id: ins.lastInsertRowid,
+      return sendJSON(res, existingRow ? 200 : 201, {
+        id: savedId,
         candidateName,
         jobRole,
         companyName,
@@ -3567,6 +3672,7 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/mock-interview/history') {
+      if (!session) return sendJSON(res, 401, { error: 'Please sign in to view AI interview history.' });
       const selCols = `m.id, m.conducted_by_user_id, m.conducted_by_role, m.candidate_user_id, m.candidate_name, m.candidate_email,
                  m.job_role, m.company_name, m.experience_years, m.overall_score, m.technical_score,
                  m.communication_score, m.clarity_score, m.verdict, m.duration_seconds, m.status,
@@ -3604,7 +3710,9 @@ async function handleAPI(req, res, url) {
           LIMIT 100
         `).all(session.id, session.id, session.email);
       }
-      return sendJSON(res, 200, { interviews: rows });
+      return sendJSON(res, 200, {
+        interviews: rows.map((r) => ({ ...r, invite_token: signInterviewToken(r.id, r.candidate_email) })),
+      });
     }
 
     const mockIdMatch = pathname.match(/^\/api\/mock-interview\/(\d+)$/);
@@ -3618,11 +3726,12 @@ async function handleAPI(req, res, url) {
       `).get(mockId);
       if (!row) return sendJSON(res, 404, { error: 'Mock interview not found.' });
 
-      const isAdmin = session.role === 'admin' || session.role === 'co_admin';
-      const isOwner = row.conducted_by_user_id === session.id;
-      const isCandidateMatch = row.candidate_user_id === session.id || (row.candidate_email && row.candidate_email.toLowerCase() === session.email.toLowerCase());
+      const hasValidInvite = verifyInterviewToken(row.id, row.candidate_email, urlToken);
+      const isAdmin = Boolean(session && (session.role === 'admin' || session.role === 'co_admin'));
+      const isOwner = Boolean(session && row.conducted_by_user_id === session.id);
+      const isCandidateMatch = Boolean(session && (row.candidate_user_id === session.id || (row.candidate_email && row.candidate_email.toLowerCase() === session.email.toLowerCase())));
       let isAssignedRecruiter = false;
-      if (session.role === 'recruiter' && (row.candidate_user_id || row.candidate_email)) {
+      if (session && session.role === 'recruiter' && (row.candidate_user_id || row.candidate_email)) {
         const assigned = await db.prepare(`
           SELECT id FROM users
           WHERE role = 'candidate' AND assigned_recruiter_id = ?
@@ -3633,12 +3742,13 @@ async function handleAPI(req, res, url) {
       }
 
       if (method === 'GET') {
-        if (!isAdmin && !isOwner && !isCandidateMatch && !isAssignedRecruiter) {
-          return sendJSON(res, 403, { error: 'Access denied.' });
+        if (!hasValidInvite && !isAdmin && !isOwner && !isCandidateMatch && !isAssignedRecruiter) {
+          return sendJSON(res, session ? 403 : 401, { error: session ? 'Access denied.' : 'This interview link is invalid or requires sign-in.' });
         }
         return sendJSON(res, 200, {
           interview: {
             ...row,
+            invite_token: signInterviewToken(row.id, row.candidate_email),
             questions: JSON.parse(row.questions_json || '[]'),
             details: JSON.parse(row.answers_json || '[]'),
             transcript: JSON.parse(row.transcript_json || '[]'),
@@ -3649,6 +3759,7 @@ async function handleAPI(req, res, url) {
       }
 
       if (method === 'DELETE') {
+        if (!session) return sendJSON(res, 401, { error: 'Please sign in to delete this mock interview.' });
         if (!isAdmin && !isOwner) {
           return sendJSON(res, 403, { error: 'Only the creator or an Admin can delete this mock interview.' });
         }
