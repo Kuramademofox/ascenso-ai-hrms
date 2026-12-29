@@ -24,7 +24,7 @@ const {
 } = require('./lib/auth');
 const { analyzeResume } = require('./lib/ats');
 const { extractTextFromBuffer, extractTextFromFile } = require('./lib/resumeParser');
-const { getNotifyEmail, sendResumeEmail, sendOtpEmail } = require('./lib/mailer');
+const { getNotifyEmail, sendResumeEmail, sendOtpEmail, sendInterviewInviteEmail } = require('./lib/mailer');
 const { generateMockQuestions, evaluateMockAnswer, evaluateMockSession } = require('./lib/mockInterview');
 const { VOICE_PERSONAS, isGeminiConfigured, createEphemeralLiveToken, evaluateLiveTranscript } = require('./lib/geminiLive');
 
@@ -2983,7 +2983,38 @@ async function handleAPI(req, res, url) {
         VALUES (?, ?, ?, ?, ?, ?, ?)
       `).run(appId, scheduled, roundName, mode, link, interviewer, notes);
       await db.prepare("UPDATE applications SET status = 'Interview', updated_at = datetime('now') WHERE id = ?").run(appId);
-      return sendJSON(res, 201, { ok: true });
+      const appInfo = await db.prepare(`
+        SELECT a.full_name, a.email, a.current_company, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Open Role') as job_title
+        FROM applications a
+        LEFT JOIN jobs j ON j.id = a.job_id
+        WHERE a.id = ?
+      `).get(appId);
+      const host = String(req.headers.host || 'ascenso-ai-hrms.vercel.app');
+      const proto = host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https';
+      const siteOrigin = `${proto}://${host}`;
+      let emailResult = { sent: false, to: appInfo?.email || '' };
+      if (appInfo && appInfo.email) {
+        emailResult = await sendInterviewInviteEmail({
+          toEmail: appInfo.email,
+          candidateName: appInfo.full_name,
+          jobRole: appInfo.job_title,
+          companyName: appInfo.current_company || '',
+          roundName,
+          scheduledFor: scheduled,
+          mode,
+          interviewer,
+          meetingLink: link || (mode === 'Interview Studio' ? `${siteOrigin}/ai-interview.html` : ''),
+          loginUrl: `${siteOrigin}/candidate-login.html`,
+          notes,
+          isAiStudio: mode === 'Interview Studio',
+        });
+      }
+      return sendJSON(res, 201, {
+        ok: true,
+        emailSent: Boolean(emailResult.sent),
+        emailTo: emailResult.to || '',
+        emailReason: emailResult.reason || '',
+      });
     }
 
     // Job management is strictly Admin-only
@@ -3163,6 +3194,28 @@ async function handleAPI(req, res, url) {
         },
       ]);
 
+      const host = String(req.headers.host || 'ascenso-ai-hrms.vercel.app');
+      const proto = host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https';
+      const siteOrigin = `${proto}://${host}`;
+      const studioLink = `${siteOrigin}/ai-interview.html?id=${ins.lastInsertRowid}`;
+      let emailResult = { sent: false, to: candidateEmail || '' };
+      if (candidateEmail) {
+        emailResult = await sendInterviewInviteEmail({
+          toEmail: candidateEmail,
+          candidateName,
+          jobRole,
+          companyName,
+          roundName: roundType,
+          scheduledFor: dueDate || 'Complete at your convenience',
+          mode: 'Interview Studio (Live AI)',
+          interviewer: session.full_name,
+          meetingLink: studioLink,
+          loginUrl: `${siteOrigin}/candidate-login.html`,
+          notes: '',
+          isAiStudio: true,
+        });
+      }
+
       return sendJSON(res, 201, {
         id: ins.lastInsertRowid,
         status: 'Assigned',
@@ -3173,6 +3226,9 @@ async function handleAPI(req, res, url) {
         roundType,
         voicePersona,
         dueDate,
+        emailSent: Boolean(emailResult.sent),
+        emailTo: emailResult.to || '',
+        emailReason: emailResult.reason || '',
       });
     }
 

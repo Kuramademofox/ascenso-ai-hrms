@@ -308,7 +308,7 @@
           btn.disabled = true; btn.textContent = 'Assigning...';
           try {
             const name = container.querySelector('#aiCandName').value.trim();
-            await window.Ascenso.api('/api/mock-interview/assign', {
+            const resp = await window.Ascenso.api('/api/mock-interview/assign', {
               method: 'POST',
               body: {
                 candidateName: name,
@@ -323,7 +323,12 @@
                 candidateUserId: picker.dataset.candId ? Number(picker.dataset.candId) : null,
               },
             });
-            window.Ascenso.showToast(`Live AI Interview assigned to ${name}!`, 'success');
+            window.Ascenso.showToast(
+              resp.emailSent
+                ? `Assigned & invite emailed to ${resp.emailTo}!`
+                : `Live AI Interview assigned to ${name}! (Add MAIL_WEBHOOK_URL to auto-email invites)`,
+              resp.emailSent ? 'success' : 'info'
+            );
             e.target.reset();
             picker.dataset.appId = '';
             picker.dataset.candId = '';

@@ -353,7 +353,7 @@
   </div>
 
   <script src="/app.js?v=20261229u"></script>
-  <script src="/mock-interview.js?v=20261229r"></script>
+  <script src="/mock-interview.js?v=20261229x"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     Ascenso.initSlidingMenu('ascenso_rec_drawer');
@@ -1504,7 +1504,7 @@
       });
       document.getElementById('schedForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        await Ascenso.api('/api/recruiter/interviews', {
+        const resp = await Ascenso.api('/api/recruiter/interviews', {
           method: 'POST',
           body: {
             applicationId: appId,
@@ -1517,7 +1517,12 @@
           },
         });
         modal.classList.remove('open');
-        Ascenso.showToast('Interview scheduled and saved to database!', 'success');
+        Ascenso.showToast(
+          resp.emailSent
+            ? `Interview scheduled & invite emailed to ${resp.emailTo}!`
+            : 'Interview saved! Add MAIL_WEBHOOK_URL to auto-email invites.',
+          resp.emailSent ? 'success' : 'info'
+        );
         loadAll();
       });
     };
