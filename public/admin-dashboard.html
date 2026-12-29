@@ -10,38 +10,35 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229f" />
+  <link rel="stylesheet" href="/styles.css?v=20261229g" />
   <style>
-    body { background: transparent; }
+    body { background: #f6f6f3; }
     .sidebar {
-      background:
-        radial-gradient(circle at 20% 10%, rgba(249,115,22,0.28), transparent 44%),
-        radial-gradient(circle at 80% 88%, rgba(6,182,212,0.28), transparent 46%),
-        linear-gradient(180deg, #1e1b4b 0%, #581c87 52%, #9d174d 100%);
-      color: var(--white);
+      background: #ffffff;
+      border-right: 1px solid #e6e6e1;
+      color: #141413;
     }
     .sidebar-brand {
-      background: rgba(255,255,255,0.96); border-radius: var(--radius-sm);
-      display: flex; align-items: center; gap: 10px; color: var(--indigo-950);
+      background: transparent; border-radius: var(--radius-sm);
+      display: flex; align-items: center; gap: 10px; color: #141413;
     }
     .sidebar-brand strong {
-      font-size: 0.88rem; font-family: 'Plus Jakarta Sans', sans-serif;
-      background: var(--grad-sunset); -webkit-background-clip: text; background-clip: text; color: transparent;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-size: 0.9rem; font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 800;
+      color: #141413; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .side-group-label {
-      font-size: 0.64rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
-      color: rgba(243,232,255,0.58); padding: 10px 14px 2px; margin-top: 4px;
+      font-size: 0.65rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+      color: #a1a1aa; padding: 12px 12px 4px; margin-top: 4px;
     }
     .side-btn {
       width: 100%; text-align: left; background: transparent; border: none;
-      color: #f3e8ff; font-size: 0.84rem; font-weight: 600; padding: 9px 14px;
-      border-radius: var(--radius-sm); cursor: pointer; transition: all 0.16s ease;
+      color: #52525b; font-size: 0.84rem; font-weight: 500; padding: 8px 12px;
+      border-radius: 8px; cursor: pointer; transition: all 0.14s ease;
     }
-    .side-btn:hover { background: rgba(255,255,255,0.14); color: var(--white); transform: translateX(2px); }
-    .side-btn.active { background: var(--grad-ocean); color: var(--white); box-shadow: 0 6px 18px rgba(6,182,212,0.34); }
-    .sidebar-user { font-size: 0.82rem; margin-bottom: 10px; line-height: 1.3; }
-    .sidebar-user span { display: block; font-size: 0.72rem; color: #fde68a; }
+    .side-btn:hover { background: #f4f4f1; color: #141413; }
+    .side-btn.active { background: #f1f1ed; color: #141413; font-weight: 700; box-shadow: inset 3px 0 0 #0f766e; }
+    .sidebar-user { font-size: 0.82rem; margin-bottom: 10px; line-height: 1.3; color: #141413; }
+    .sidebar-user span { display: block; font-size: 0.72rem; color: #71717a; }
 
     .admin-main { padding: 30px 32px 56px; min-width: 0; max-width: 100%; overflow-x: hidden; }
     .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
@@ -110,7 +107,7 @@
         <button type="button" class="side-btn" data-view="recruiters">Recruiters</button>
         <button type="button" class="side-btn" data-view="candidates">Candidate Profiles</button>
         <button type="button" class="side-btn" data-view="submissions">Submissions</button>
-        <button type="button" class="side-btn" data-view="mock-interviews">&#129302; AI Mock Interviews</button>
+        <button type="button" class="side-btn" data-view="mock-interviews">Interview Studio</button>
         <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
 
         <div class="side-group-label">Team &amp; System</div>
@@ -120,8 +117,8 @@
         <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
 
         <div class="side-group-label">Switch Portal</div>
-        <a href="/recruiter-dashboard.html" class="side-btn" style="border:1px solid rgba(255,255,255,0.2);">Recruiter ATS &rarr;</a>
-        <a href="/candidate-dashboard.html" class="side-btn" style="border:1px solid rgba(255,255,255,0.2);">Candidate Portal &rarr;</a>
+        <a href="/recruiter-dashboard.html" class="side-btn" style="border:1px solid #e4e4df;margin-top:4px;">Recruiter ATS &rarr;</a>
+        <a href="/candidate-dashboard.html" class="side-btn" style="border:1px solid #e4e4df;margin-top:4px;">Candidate Portal &rarr;</a>
       </nav>
 
       <div class="sidebar-bottom">
@@ -142,7 +139,7 @@
           <span class="drawer-top-title" id="drawerTopTitle">Overview</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-          <a href="/ai-interview.html" class="btn btn-blue btn-sm">AI Studio &#8599;</a>
+          <a href="/ai-interview.html" class="btn btn-outline-dark btn-sm">Open Studio &#8599;</a>
         </div>
       </header>
       <main class="admin-main">
@@ -412,8 +409,8 @@
       <section class="tab-view" id="view-mock-interviews">
         <div class="page-head">
           <div>
-            <h1>AI Mock Interviews</h1>
-            <p>Run robotic AI mock interviews or review saved scores and transcripts across all candidates and recruiters.</p>
+            <h1>Interview Studio</h1>
+            <p>Assign live voice interviews to candidates, review transcripts, and inspect hiring scorecards.</p>
           </div>
         </div>
         <div id="adminMockInterviewRoot"></div>
@@ -527,7 +524,7 @@
   </div>
 
   <script src="/app.js?v=20261229f"></script>
-  <script src="/mock-interview.js?v=20261229e"></script>
+  <script src="/mock-interview.js?v=20261229g"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     Ascenso.initSlidingMenu('ascenso_admin_drawer');

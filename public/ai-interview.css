@@ -1,18 +1,18 @@
 /* ASCENSO AI — Dedicated Dark-Studio Live Interview Room Styles (Zero Dashboard CSS Collisions) */
 :root {
-  --st-bg: #070b14;
-  --st-surface: #0f1629;
-  --st-panel: #131c33;
-  --st-border: rgba(148, 163, 184, 0.16);
-  --st-border-hi: rgba(56, 189, 248, 0.42);
-  --st-text: #f1f5f9;
-  --st-sub: #94a3b8;
-  --st-cyan: #22d3ee;
-  --st-indigo: #6366f1;
-  --st-violet: #a855f7;
-  --st-green: #10b981;
+  --st-bg: #0e0f11;
+  --st-surface: #15171b;
+  --st-panel: #1b1d22;
+  --st-border: rgba(255, 255, 255, 0.09);
+  --st-border-hi: rgba(20, 184, 166, 0.42);
+  --st-text: #f4f4f5;
+  --st-sub: #a1a1aa;
+  --st-cyan: #2dd4bf;
+  --st-indigo: #14b8a6;
+  --st-violet: #5eead4;
+  --st-green: #22c55e;
   --st-amber: #f59e0b;
-  --st-red: #f43f5e;
+  --st-red: #e11d48;
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -25,11 +25,7 @@ a { color: inherit; text-decoration: none; }
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(circle at 15% 15%, rgba(99, 102, 241, 0.14), transparent 40%),
-    radial-gradient(circle at 85% 20%, rgba(34, 211, 238, 0.12), transparent 38%),
-    radial-gradient(circle at 50% 90%, rgba(168, 85, 247, 0.10), transparent 44%),
-    var(--st-bg);
+  background: var(--st-bg);
 }
 
 /* Top Bar */
@@ -77,11 +73,11 @@ a { color: inherit; text-decoration: none; }
 .st-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); transform: translateY(-1px); }
 .st-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .st-btn-primary {
-  background: linear-gradient(135deg, #06b6d4 0%, #6366f1 55%, #a855f7 100%);
-  border-color: transparent; color: #fff;
-  box-shadow: 0 8px 28px rgba(99, 102, 241, 0.38);
+  background: #f4f4f5;
+  border-color: #f4f4f5; color: #0e0f11;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
 }
-.st-btn-primary:hover:not(:disabled) { filter: brightness(1.08); box-shadow: 0 12px 32px rgba(34, 211, 238, 0.36); }
+.st-btn-primary:hover:not(:disabled) { background: #ffffff; transform: translateY(-1px); }
 .st-btn-danger {
   background: linear-gradient(135deg, #e11d48 0%, #f43f5e 100%);
   border-color: transparent; color: #fff;

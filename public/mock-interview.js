@@ -171,15 +171,15 @@
     function render() {
       const isAdmin = mode === 'admin';
       container.innerHTML = `
-        <div class="card" style="margin-bottom:20px;background:linear-gradient(125deg,#0f172a 0%,#1e1b4b 58%,#312e81 100%);color:#fff;border:none;display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:24px 26px;">
-          <div style="max-width:600px;min-width:0;">
-            <span id="aiEngBadge" class="badge badge-green" style="margin-bottom:8px;">Gemini Live Voice Ready</span>
-            <h2 style="color:#fff;font-size:1.35rem;margin:0 0 6px;">Full-Screen Live AI Interview Studio</h2>
-            <p style="color:#cbd5e1;font-size:0.86rem;margin:0;line-height:1.5;">
-              Opens in its own distraction-free dark video-call studio with an audio-reactive voice orb, live webcam PiP, real-time captions, Gemini Live interruptions, and an auto-graded scorecard.
+        <div class="card" style="margin-bottom:20px;background:#ffffff;border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:24px 26px;">
+          <div style="max-width:580px;min-width:0;">
+            <span id="aiEngBadge" class="badge badge-green" style="margin-bottom:10px;">Voice Ready</span>
+            <h2 style="color:#141413;font-size:1.25rem;font-weight:700;margin:0 0 6px;letter-spacing:-0.02em;">Live Voice Screening</h2>
+            <p style="color:#52525b;font-size:0.86rem;margin:0;line-height:1.55;">
+              Conduct real-time spoken candidate interviews tailored to the role and job description, with full transcripts and structured hiring scorecards saved automatically.
             </p>
           </div>
-          <a href="/ai-interview.html" class="btn btn-orange" style="padding:12px 22px;font-size:0.9rem;flex-shrink:0;">Open Live Studio &#8599;</a>
+          <a href="/ai-interview.html" class="btn btn-orange" style="padding:10px 20px;font-size:0.85rem;flex-shrink:0;">Open Studio &#8599;</a>
         </div>
 
         <div class="kpi-grid" style="margin-bottom:20px;">
