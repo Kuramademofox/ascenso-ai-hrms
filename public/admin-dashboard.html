@@ -892,7 +892,8 @@
         );
       }
       const countEl = document.getElementById('adminCandCount');
-      if (countEl) countEl.textContent = `${rows.length} of ${candidatesCache.length} candidate${candidatesCache.length === 1 ? '' : 's'}`;
+      const withResCount = candidatesCache.filter((c) => Number(c.resume_count || 0) > 0).length;
+      if (countEl) countEl.textContent = `${rows.length} of ${candidatesCache.length} profiles (${withResCount} with resume)`;
       const listEl = document.getElementById('adminCandidatesList');
       if (!listEl) return;
       if (!rows.length) {
@@ -923,6 +924,10 @@
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
               <select class="form-select" style="width:auto;min-width:155px;padding:5px 8px;font-size:0.76rem;" aria-label="Assign Recruiter" onchange="assignCandidateRecruiter(${c.id}, this.value)">${recOpts(c.assigned_recruiter_id)}</select>
+              ${c.latest_resume_app_id
+                ? `<a class="btn btn-blue btn-sm" href="/api/applications/${c.latest_resume_app_id}/resume" title="Download ${Ascenso.escapeHtml(c.latest_resume_name || 'latest resume')}">Download Resume</a>
+                   ${Number(c.resume_count || 0) > 1 ? `<button type="button" class="btn btn-outline-dark btn-sm" onclick="openCandidateResumes(${c.id})">All Resumes (${c.resume_count})</button>` : `<button type="button" class="btn btn-outline-dark btn-sm" onclick="viewAdminSubResume(${c.latest_resume_app_id})">Preview</button>`}`
+                : `<span class="badge badge-slate" style="font-size:0.68rem;">No Resume</span>`}
               <button type="button" class="btn btn-outline-dark btn-sm" onclick="toggleExpandCand(${c.id})">${isOpen ? 'Hide Details' : 'Details &amp; Copy'}</button>
               <button type="button" class="btn btn-outline-dark btn-sm" onclick="copyAllCandidate(${c.id})">Copy All</button>
               <button type="button" class="btn btn-blue btn-sm" onclick="openCandidateModal(${c.id})">Edit</button>
@@ -962,6 +967,39 @@
       if (expandedCandIds.has(id)) expandedCandIds.delete(id);
       else expandedCandIds.add(id);
       renderAdminCandidates();
+    };
+
+    window.openCandidateResumes = async function (candId) {
+      const c = candidatesCache.find((x) => x.id === candId);
+      openModal(`Resumes — ${c ? c.full_name : 'Candidate'}`, '<div style="padding:20px;text-align:center;color:var(--text-muted);">Loading stored resumes...</div>', true);
+      try {
+        const data = await Ascenso.api(`/api/admin/candidates/${candId}/resumes`);
+        const list = data.resumes || [];
+        if (!list.length) {
+          openModal(`Resumes — ${data.candidate.full_name}`, '<p style="color:var(--text-muted);">No resumes stored for this candidate yet.</p>', true);
+          return;
+        }
+        openModal(`Resumes — ${data.candidate.full_name} (${list.length})`, `
+          <div style="display:grid;gap:8px;max-height:62vh;overflow-y:auto;">
+            ${list.map((r) => `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;">
+                <div style="min-width:0;">
+                  <div style="font-weight:700;font-size:0.86rem;color:var(--indigo-950);word-break:break-word;">${Ascenso.escapeHtml(r.file_name)}</div>
+                  <div style="font-size:0.74rem;color:var(--text-muted);">
+                    ${Ascenso.escapeHtml(r.job_title)}${r.current_company ? ' &bull; ' + Ascenso.escapeHtml(r.current_company) : ''} &bull; ${Ascenso.escapeHtml(r.est_date || '')} ${Ascenso.escapeHtml(r.est_time || '')}
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;flex-shrink:0;">
+                  <button type="button" class="btn btn-outline-dark btn-sm" onclick="viewAdminSubResume(${r.id})">Preview</button>
+                  <a class="btn btn-blue btn-sm" href="${Ascenso.escapeHtml(r.downloadUrl)}">Download</a>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `, true);
+      } catch (err) {
+        openModal(`Resumes — ${c ? c.full_name : 'Candidate'}`, `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`, true);
+      }
     };
 
     window.toggleRevealSsn = function (id) {

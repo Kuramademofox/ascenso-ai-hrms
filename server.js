@@ -1993,6 +1993,41 @@ async function handleAPI(req, res, url) {
     }
 
     // ---------- ADMIN CANDIDATE PROFILES & RECRUITER ASSIGNMENT ----------
+    const adminCandResumesMatch = pathname.match(/^\/api\/admin\/candidates\/(\d+)\/resumes$/);
+    if (method === 'GET' && adminCandResumesMatch) {
+      const candId = Number(adminCandResumesMatch[1]);
+      const cand = await db.prepare("SELECT id, full_name, email FROM users WHERE id = ? AND role = 'candidate'").get(candId);
+      if (!cand) return sendJSON(res, 404, { error: 'Candidate profile not found.' });
+      const rows = await db.prepare(`
+        SELECT a.id, a.resume_original_name, a.resume_drive_url, a.current_company, a.applied_at, a.ats_score,
+               COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title
+        FROM applications a
+        LEFT JOIN jobs j ON j.id = a.job_id
+        WHERE (a.user_id = ? OR lower(a.email) = lower(?))
+          AND (
+            (a.resume_data_base64 IS NOT NULL AND length(a.resume_data_base64) > 0)
+            OR (a.resume_stored_name IS NOT NULL AND length(a.resume_stored_name) > 0)
+            OR (a.resume_drive_url IS NOT NULL AND length(a.resume_drive_url) > 0)
+          )
+        ORDER BY a.id DESC
+      `).all(cand.id, cand.email);
+      const resumes = rows.map((r) => {
+        const driveUrl = (r.resume_drive_url && /^https:\/\/drive\.google\.com\//i.test(r.resume_drive_url)) ? r.resume_drive_url : null;
+        return {
+          id: r.id,
+          file_name: r.resume_original_name || `resume_${r.id}`,
+          job_title: r.job_title,
+          current_company: r.current_company || '',
+          ats_score: r.ats_score,
+          applied_at: r.applied_at,
+          ...formatEstPartsFromUtc(r.applied_at),
+          downloadUrl: driveUrl || `/api/applications/${r.id}/resume`,
+          inlineUrl: driveUrl || `/api/applications/${r.id}/resume?inline=1`,
+        };
+      });
+      return sendJSON(res, 200, { candidate: cand, resumes });
+    }
+
     if (method === 'GET' && pathname === '/api/admin/candidates') {
       const [candRes, recRes] = await db.batch([
         {
@@ -2000,7 +2035,10 @@ async function handleAPI(req, res, url) {
                        u.education, u.professional_experience, u.job_titles, u.visa_status,
                        u.ssn_encrypted, u.ssn_last4, u.assigned_recruiter_id, u.assigned_at, u.created_at,
                        rec.full_name as assigned_recruiter_name, rec.email as assigned_recruiter_email,
-                       (SELECT COUNT(*) FROM applications a WHERE a.user_id = u.id OR lower(a.email) = lower(u.email)) as application_count
+                       (SELECT COUNT(*) FROM applications a WHERE a.user_id = u.id OR lower(a.email) = lower(u.email)) as application_count,
+                       (SELECT COUNT(*) FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND ((a.resume_data_base64 IS NOT NULL AND length(a.resume_data_base64) > 0) OR (a.resume_stored_name IS NOT NULL AND length(a.resume_stored_name) > 0) OR (a.resume_drive_url IS NOT NULL AND length(a.resume_drive_url) > 0))) as resume_count,
+                       (SELECT a.id FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND ((a.resume_data_base64 IS NOT NULL AND length(a.resume_data_base64) > 0) OR (a.resume_stored_name IS NOT NULL AND length(a.resume_stored_name) > 0) OR (a.resume_drive_url IS NOT NULL AND length(a.resume_drive_url) > 0)) ORDER BY a.id DESC LIMIT 1) as latest_resume_app_id,
+                       (SELECT a.resume_original_name FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND ((a.resume_data_base64 IS NOT NULL AND length(a.resume_data_base64) > 0) OR (a.resume_stored_name IS NOT NULL AND length(a.resume_stored_name) > 0) OR (a.resume_drive_url IS NOT NULL AND length(a.resume_drive_url) > 0)) ORDER BY a.id DESC LIMIT 1) as latest_resume_name
                 FROM users u
                 LEFT JOIN users rec ON rec.id = u.assigned_recruiter_id
                 WHERE u.role = 'candidate'
@@ -2038,10 +2076,18 @@ async function handleAPI(req, res, url) {
           assigned_recruiter_email: c.assigned_recruiter_email || '',
           assigned_at: c.assigned_at || '',
           application_count: Number(c.application_count || 0),
+          resume_count: Number(c.resume_count || 0),
+          latest_resume_app_id: c.latest_resume_app_id ? Number(c.latest_resume_app_id) : null,
+          latest_resume_name: c.latest_resume_name || '',
           created_at: c.created_at,
         };
       });
-      return sendJSON(res, 200, { candidates, recruiters: recRes.rows });
+      return sendJSON(res, 200, {
+        candidates,
+        recruiters: recRes.rows,
+        totalCount: candidates.length,
+        withResumeCount: candidates.filter((c) => c.resume_count > 0).length,
+      });
     }
 
     if (method === 'POST' && pathname === '/api/admin/candidates') {
