@@ -137,21 +137,23 @@
       }
 
       // MUST be called synchronously inside a user click gesture so Chrome/Edge never mutes AI voice!
+      // Use native hardware sample rate (no forced 24000 Hz) so Windows/Realtek/Bluetooth headsets ALWAYS play sound!
       function unlockOutputAudio() {
         try {
+          const AC = window.AudioContext || window.webkitAudioContext;
           if (!S.outCtx || S.outCtx.state === 'closed') {
-            S.outCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+            S.outCtx = new AC();
             S.analyser = S.outCtx.createAnalyser();
             S.analyser.fftSize = 256;
             S.gainNode = S.outCtx.createGain();
-            S.gainNode.gain.value = 1.0;
+            S.gainNode.gain.value = 1.2;
             S.gainNode.connect(S.analyser);
             S.analyser.connect(S.outCtx.destination);
             S.nextPlayTime = S.outCtx.currentTime;
           }
           if (S.outCtx.state === 'suspended') S.outCtx.resume().catch(() => {});
-          // Play tiny silent buffer to unlock hardware output
-          const silent = S.outCtx.createBuffer(1, 1, 24000);
+          // Play tiny silent buffer using native rate to unlock hardware audio immediately
+          const silent = S.outCtx.createBuffer(1, 1, S.outCtx.sampleRate);
           const s = S.outCtx.createBufferSource();
           s.buffer = silent;
           s.connect(S.outCtx.destination);
@@ -159,6 +161,27 @@
         } catch (err) {
           console.warn('Audio unlock error:', err);
         }
+      }
+
+      function playTestChime() {
+        unlockOutputAudio();
+        if (!S.outCtx) { Ascenso.showToast('AudioContext unavailable in this browser.', 'error'); return; }
+        S.outCtx.resume().catch(() => {});
+        const t = S.outCtx.currentTime;
+        [523.25, 659.25].forEach((freq, i) => {
+          const osc = S.outCtx.createOscillator();
+          const g = S.outCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          g.gain.setValueAtTime(0.001, t + i * 0.14);
+          g.gain.exponentialRampToValueAtTime(0.18, t + i * 0.14 + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.14 + 0.24);
+          osc.connect(g);
+          g.connect(S.outCtx.destination);
+          osc.start(t + i * 0.14);
+          osc.stop(t + i * 0.14 + 0.26);
+        });
+        Ascenso.showToast(`Speaker test played (${S.outCtx.sampleRate} Hz, ${S.outCtx.state})`, 'success');
       }
 
       function showAudioUnlockBanner(show) {
@@ -585,8 +608,16 @@
                   const rate = S.inCtx.sampleRate;
                   proc.onaudioprocess = (e) => {
                     if (!S.micOn || !S.ws || S.ws.readyState !== 1) return;
+                    const ch = e.inputBuffer.getChannelData(0);
+                    // Prevent laptop speaker echo / soft background noise from prematurely interrupting AI speech
+                    if (S.playingSources.length > 0) {
+                      let sum = 0;
+                      for (let i = 0; i < ch.length; i++) sum += ch[i] * ch[i];
+                      const rms = Math.sqrt(sum / ch.length);
+                      if (rms < 0.035) return;
+                    }
                     ws.send(JSON.stringify({
-                      realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: floatTo16BitPcmBase64(e.inputBuffer.getChannelData(0), rate, 16000) }] },
+                      realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: floatTo16BitPcmBase64(ch, rate, 16000) }] },
                     }));
                   };
                   src.connect(proc);
@@ -731,6 +762,7 @@
                 <div class="st-cam-controls">
                   <button type="button" class="st-icon-btn ${S.micOn ? '' : 'off'}" id="lobbyMicBtn" title="Toggle Microphone">${S.micOn ? '&#127908;' : '&#128263;'}</button>
                   <button type="button" class="st-icon-btn ${S.camOn ? '' : 'off'}" id="lobbyCamBtn" title="Toggle Camera">${S.camOn ? '&#127909;' : '&#128683;'}</button>
+                  <button type="button" class="st-icon-btn" id="lobbyTestSpkBtn" title="Test Speaker">&#128266;</button>
                 </div>
               </div>
 
@@ -802,6 +834,7 @@
             attachCamTo('lobbyVideo');
             render();
           });
+          document.getElementById('lobbyTestSpkBtn').addEventListener('click', playTestChime);
           root.querySelectorAll('.st-persona-opt').forEach((btn) => {
             btn.addEventListener('click', () => {
               S.persona = btn.dataset.p;
@@ -889,6 +922,7 @@
               <button type="button" class="st-dock-btn ${S.micOn ? '' : 'off'}" id="dockMicBtn">${S.micOn ? '&#127908;' : '&#128263;'} <span class="lbl">${S.micOn ? 'Mute' : 'Unmute'}</span></button>
               <button type="button" class="st-dock-btn ${S.camOn ? '' : 'off'}" id="dockCamBtn">${S.camOn ? '&#127909;' : '&#128683;'} <span class="lbl">Cam</span></button>
               <button type="button" class="st-dock-btn ${S.captionsOn ? 'active' : ''}" id="dockCapBtn">CC <span class="lbl">Captions</span></button>
+              <button type="button" class="st-dock-btn" id="dockTestSpkBtn" title="Test Speaker">&#128266; <span class="lbl">Sound</span></button>
               <button type="button" class="st-dock-btn ${S.drawerOpen ? 'active' : ''}" id="dockDrawerBtn">&#128172; <span class="lbl">Transcript</span></button>
               <button type="button" class="st-dock-end" id="endCallBtn">End &amp; Score</button>
             </div>
@@ -917,6 +951,7 @@
             e.currentTarget.classList.toggle('active', S.captionsOn);
             document.getElementById('liveCaptionBar')?.classList.toggle('hidden', !S.captionsOn);
           });
+          document.getElementById('dockTestSpkBtn').addEventListener('click', playTestChime);
           document.getElementById('dockDrawerBtn').addEventListener('click', (e) => {
             S.drawerOpen = !S.drawerOpen;
             e.currentTarget.classList.toggle('active', S.drawerOpen);
