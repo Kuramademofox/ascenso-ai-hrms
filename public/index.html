@@ -154,8 +154,47 @@
       color: var(--coral);
       display: inline-block;
       transform: rotate(-4deg) translateY(2px);
-      margin: 0 4px 0 0;
+      margin: 0 6px 0 0;
       line-height: 0.82;
+    }
+    .type-word {
+      position: relative;
+      vertical-align: baseline;
+    }
+    .type-ghost {
+      visibility: hidden;
+      display: inline-block;
+      padding-right: 4px;
+    }
+    .type-live {
+      position: absolute;
+      left: 0;
+      top: 0;
+      white-space: nowrap;
+      padding-right: 3px;
+      border-right: 3px solid transparent;
+    }
+    .type-live.typing {
+      border-right-color: var(--coral);
+      animation: typeCaret 0.55s steps(1) infinite;
+    }
+    .type-live.done {
+      border-right-color: var(--coral);
+      animation: typeCaretFade 0.9s ease 0.45s forwards;
+    }
+    @keyframes typeCaret {
+      0%, 49% { border-right-color: var(--coral); }
+      50%, 100% { border-right-color: transparent; }
+    }
+    @keyframes typeCaretFade {
+      0% { border-right-color: var(--coral); }
+      100% { border-right-color: transparent; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .type-live.typing, .type-live.done {
+        animation: none;
+        border-right-color: transparent;
+      }
     }
     .hero-copy {
       font-size: 1.04rem; line-height: 1.6; color: var(--ink-soft);
@@ -428,7 +467,7 @@
         <div class="hero-kicker">ASCENSO AI PVT LIMITED &middot; Hyderabad</div>
         <h1 class="hero-display">
           Breathe out.<br />
-          <span class="hero-script">ASCENSO AI</span><br />
+          <span class="hero-script type-word" id="heroAscenso" data-text="ascenso" aria-label="ascenso"><span class="type-ghost" aria-hidden="true">ascenso</span><span class="type-live" id="heroAscensoLive" aria-hidden="true">ascenso</span></span> YOU<br />
           hire smarter
         </h1>
         <p class="hero-copy">
@@ -440,26 +479,14 @@
         </div>
       </div>
 
-      <!-- Right Cloud + Crisp Live Stamp Card -->
+      <!-- Right Hand-Drawn Cloud -->
       <div class="hero-right">
-        <svg width="110" height="54" viewBox="0 0 110 54" fill="none" aria-hidden="true">
+        <svg width="124" height="60" viewBox="0 0 110 54" fill="none" aria-hidden="true">
           <path d="M12 42 C12 28 28 22 36 28 C44 10 74 12 78 30 C92 28 98 42 84 44 L22 44 C14 44 12 42 12 42 Z" stroke="#161413" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <div class="hero-live-stamp">
-          <small>Live in database</small>
-          <div class="hero-live-num" id="statApplicants">--</div>
-          <div class="hero-live-meta"><strong id="statJobs">0</strong> open role(s) posted</div>
-        </div>
       </div>
     </div>
   </section>
-
-  <!-- Bold Zaftig-style Black Masthead Banner -->
-  <div class="wrap masthead-wrap">
-    <div class="masthead-bar">
-      ELEVATE <em>&bull;</em> EMPOWER <em>&bull;</em> EVOLVE
-    </div>
-  </div>
 
   <!-- 3 Bold Editorial Square Portal Cards -->
   <section class="posters-section" id="portals">
@@ -627,16 +654,38 @@
   <script>
     document.getElementById('headerLogo').innerHTML = Ascenso.LOGO_SVG;
     document.getElementById('footerLogo').innerHTML = Ascenso.LOGO_SVG;
+
+    // Smooth typewriter reveal on "ascenso" when landing page opens
+    (function runHeroType() {
+      const wrap = document.getElementById('heroAscenso');
+      const live = document.getElementById('heroAscensoLive');
+      if (!wrap || !live) return;
+      const word = wrap.dataset.text || 'ascenso';
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        live.textContent = word;
+        return;
+      }
+      live.textContent = '';
+      live.classList.add('typing');
+      let i = 0;
+      const step = () => {
+        i += 1;
+        live.textContent = word.slice(0, i);
+        if (i < word.length) {
+          setTimeout(step, 105 + Math.floor(Math.random() * 45));
+        } else {
+          live.classList.remove('typing');
+          live.classList.add('done');
+        }
+      };
+      setTimeout(step, 260);
+    })();
+
     let allJobs = [];
 
     async function loadLandingData() {
       try {
-        const [stats, jobsData] = await Promise.all([
-          Ascenso.api('/api/stats'),
-          Ascenso.api('/api/jobs'),
-        ]);
-        document.getElementById('statJobs').textContent = stats.openRoles;
-        document.getElementById('statApplicants').textContent = stats.activeApplicants;
+        const jobsData = await Ascenso.api('/api/jobs');
 
         const jobs = jobsData.jobs || [];
         allJobs = jobs;
