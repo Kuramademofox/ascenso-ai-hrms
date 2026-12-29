@@ -1089,7 +1089,7 @@
                   <div class="st-score-ring" style="--p:${r.overallScore};"><span>${r.overallScore}%</span></div>
                   <div>
                     <span class="st-pill ${vClass}">${esc(r.verdict)}</span>
-                    ${r.aiEngine ? `<span class="st-pill" style="margin-left:6px;">${esc(r.aiEngine)}</span>` : ''}
+                    ${r.aiEngine ? `<span class="st-pill" style="margin-left:6px;">${esc(/gemini/i.test(r.aiEngine) ? 'Ascenso AI' : (r.aiEngine === 'classic-qa' ? 'Classic Q&A' : r.aiEngine))}</span>` : ''}
                     <h1 style="font-size:1.5rem;margin-top:8px;">${esc(r.candidateName)} &mdash; ${esc(r.jobRole)}</h1>
                     <p style="font-size:0.84rem;color:var(--st-sub);">${r.companyName ? esc(r.companyName) + ' &middot; ' : ''}${r.roundType ? esc(r.roundType) + ' &middot; ' : ''}Duration ${fmtSec(r.durationSeconds)}</p>
                   </div>

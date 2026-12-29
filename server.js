@@ -3179,7 +3179,7 @@ async function handleAPI(req, res, url) {
             conducted_by_user_id, conducted_by_role, candidate_user_id, candidate_name, candidate_email,
             application_id, job_role, company_name, experience_years, jd_text,
             status, assigned_by_user_id, assigned_by_name, round_type, voice_persona, due_date, ai_engine, verdict
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Assigned', ?, ?, ?, ?, ?, 'gemini-live', 'Pending')`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Assigned', ?, ?, ?, ?, ?, 'Ascenso AI', 'Pending')`,
           args: [
             session.id, session.role, candidateUserId, candidateName, candidateEmail,
             applicationId, jobRole, companyName, experienceYears, jdText,

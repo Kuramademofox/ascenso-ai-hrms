@@ -15,6 +15,13 @@
     return 'badge-red';
   }
 
+  function engineLabel(v) {
+    const s = String(v || '').trim();
+    if (!s || /gemini/i.test(s)) return 'Ascenso AI';
+    if (s === 'classic-qa') return 'Classic Q&A';
+    return s;
+  }
+
   function studioUrl(id, token, extra = '') {
     const t = token ? `&t=${encodeURIComponent(token)}` : '';
     return `/ai-interview.html?id=${id}${t}${extra}`;
@@ -150,7 +157,7 @@
             <td>${isAssigned ? '<span class="badge badge-blue">Waiting</span>' : `<strong style="color:${m.overall_score >= 70 ? 'var(--green-700)' : (m.overall_score >= 52 ? '#b45309' : '#be123c')};font-size:0.95rem;">${m.overall_score}%</strong>`}</td>
             <td style="font-size:0.76rem;">${isAssigned ? (m.due_date ? 'Due ' + esc(m.due_date) : '—') : `T:${m.technical_score}% &bull; C:${m.communication_score}% &bull; S:${m.clarity_score}%`}</td>
             <td><span class="badge ${badgeClass(isAssigned ? 'Assigned' : m.verdict)}">${esc(isAssigned ? 'Assigned' : m.verdict)}</span></td>
-            <td style="font-size:0.75rem;color:var(--text-secondary);">${esc(String(m.completed_at || m.created_at || '').slice(0, 16))}<div style="font-size:0.69rem;color:var(--text-muted);">${esc(m.ai_engine || 'gemini-live')}</div></td>
+            <td style="font-size:0.75rem;color:var(--text-secondary);">${esc(String(m.completed_at || m.created_at || '').slice(0, 16))}<div style="font-size:0.69rem;color:var(--text-muted);">${esc(engineLabel(m.ai_engine))}</div></td>
             <td>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${isAssigned
