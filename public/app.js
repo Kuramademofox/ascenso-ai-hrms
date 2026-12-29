@@ -522,6 +522,48 @@ window.Ascenso = (function () {
     };
   }
 
+  function initSlidingMenu(storageKey = 'ascenso_drawer_open') {
+    const shell = document.querySelector('.admin-shell.drawer-shell');
+    if (!shell) return;
+    const isDesktop = () => window.innerWidth > 960;
+    const setOpen = (open, persist = false) => {
+      shell.classList.toggle('menu-open', Boolean(open));
+      if (persist && isDesktop()) {
+        try { localStorage.setItem(storageKey, open ? '1' : '0'); } catch {}
+      }
+    };
+    const saved = (() => { try { return localStorage.getItem(storageKey); } catch { return null; } })();
+    setOpen(isDesktop() ? (saved !== '0') : false, false);
+
+    document.getElementById('menuToggleBtn')?.addEventListener('click', () => {
+      setOpen(!shell.classList.contains('menu-open'), true);
+    });
+    document.getElementById('drawerCloseBtn')?.addEventListener('click', () => setOpen(false, true));
+    document.getElementById('drawerBackdrop')?.addEventListener('click', () => setOpen(false, false));
+
+    shell.querySelectorAll('.side-btn[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const titleEl = document.getElementById('drawerTopTitle');
+        if (titleEl) {
+          const clean = (btn.dataset.label || btn.textContent || '').replace(/\s+\d+$/, '').trim();
+          titleEl.textContent = clean;
+        }
+        if (!isDesktop()) setOpen(false, false);
+      });
+    });
+
+    window.addEventListener('resize', () => {
+      if (!isDesktop() && shell.classList.contains('menu-open')) {
+        // leave user control on mobile, just avoid awkward states
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && shell.classList.contains('menu-open') && !isDesktop()) {
+        setOpen(false, false);
+      }
+    });
+  }
+
   return {
     LOGO_SVG,
     api,
@@ -540,5 +582,6 @@ window.Ascenso = (function () {
     formatClientExps,
     mountClientExpBuilder,
     copyText,
+    initSlidingMenu,
   };
 })();
