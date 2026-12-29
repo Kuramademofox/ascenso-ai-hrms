@@ -307,31 +307,32 @@
         <div class="page-head">
           <div>
             <h1>Recruiters Overview</h1>
-            <p>Each recruiter has a dedicated row showing their assigned candidates, today's submissions (IST), and total applicant count.</p>
+            <p>Each recruiter row separates <strong>Assigned Candidates</strong> from <strong>Submitted Candidates</strong>, counted daily in <strong>EST</strong> (HRMS shifts remain on IST).</p>
           </div>
           <button type="button" class="btn btn-orange btn-sm" onclick="document.getElementById('newUserBtn').click()">+ Add Recruiter</button>
         </div>
         <div class="card" style="margin-bottom:14px;padding:12px 16px;">
-          <input type="search" id="adminRecSearch" class="form-input" placeholder="Search recruiters by name, email, or assigned candidate..." />
+          <input type="search" id="adminRecSearch" class="form-input" placeholder="Search recruiters by name, email, assigned candidate, or submitted candidate..." />
         </div>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Recruiter</th><th>Assigned Candidates</th><th>Today (IST)</th><th>Total Applicants</th><th>HRMS Access</th><th>Status</th><th>Actions</th></tr>
+              <tr><th>Recruiter</th><th>Assigned Candidates</th><th>Submitted Candidates</th><th>Today (EST)</th><th>Total Submitted</th><th>HRMS Access</th><th>Status</th><th>Actions</th></tr>
             </thead>
             <tbody id="adminRecruitersBody"></tbody>
           </table>
         </div>
       </section>
 
-      <!-- RECRUITER SUBMISSIONS (ALL CANDIDATES SUBMITTED BY RECRUITERS) -->
+      <!-- RECRUITER SUBMISSIONS (DAY-BY-DAY EST, SEPARATE COLUMNS) -->
       <section class="tab-view" id="view-submissions">
         <div class="page-head">
           <div>
-            <h1>Recruiter Submissions</h1>
-            <p>All applicants submitted by recruiters. Only Admin can change applicant status.</p>
+            <h1>Recruiter Submissions (EST)</h1>
+            <p>Day-by-day breakdown in <strong>EST (America/New_York)</strong> with separate columns for Recruiter &amp; Submitted Candidate. HRMS attendance stays on IST &mdash; zero timezone clash.</p>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span id="adminEstClockBadge" class="badge badge-blue" style="font-size:0.74rem;padding:6px 10px;">EST: --</span>
             <select id="adminSubRecFilter" class="form-select" style="width:auto;min-width:160px;">
               <option value="All">All Recruiters</option>
             </select>
@@ -343,16 +344,29 @@
               <option value="Offered">Offered</option>
               <option value="Rejected">Rejected</option>
             </select>
-            <a href="/api/recruiter/export/applications.csv" class="btn btn-blue btn-sm">Export CSV</a>
+            <a href="/api/recruiter/export/applications.csv" class="btn btn-blue btn-sm">Export CSV (EST)</a>
           </div>
         </div>
-        <div class="card" style="margin-bottom:14px;padding:12px 16px;">
-          <input type="search" id="adminSubSearch" class="form-input" placeholder="Search by company, candidate name, email, role, location, or recruiter name..." />
+        <div class="card" style="margin-bottom:12px;padding:12px 16px;display:grid;gap:10px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="btn btn-blue btn-sm" id="adminSubAllDaysBtn">All Days</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="adminSubTodayEstBtn">Today (EST)</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="adminSubYestEstBtn">Yesterday (EST)</button>
+              <input type="date" id="adminSubDateFilter" class="form-input" style="width:auto;padding:5px 10px;font-size:0.8rem;" title="Filter by specific EST date" />
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button type="button" class="btn btn-blue btn-sm" id="adminSubViewDayBtn">Day-by-Day</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="adminSubViewFlatBtn">Flat Table</button>
+            </div>
+          </div>
+          <input type="search" id="adminSubSearch" class="form-input" placeholder="Search by candidate name, email, company, role, location, or recruiter name..." />
+          <div id="adminSubRecBreakdown" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Date</th><th>Company</th><th>Candidate</th><th>Role</th><th>Added By</th><th>ATS</th><th>Loc</th><th>JD</th><th>Status</th><th>Actions</th></tr>
+              <tr><th>Date &amp; Time (EST)</th><th>Submitted By</th><th>Candidate Submitted</th><th>Company</th><th>Role</th><th>ATS</th><th>Loc</th><th>JD</th><th>Status</th><th>Actions</th></tr>
             </thead>
             <tbody id="adminSubBody"></tbody>
           </table>
@@ -525,7 +539,7 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261229j"></script>
+  <script src="/app.js?v=20261229q"></script>
   <script src="/mock-interview.js?v=20261229h"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
@@ -1125,25 +1139,27 @@
 
     function renderAdminRecruitersTable() {
       const q = (document.getElementById('adminRecSearch')?.value || '').trim().toLowerCase();
-      const todayIst = getTodayIstStr();
+      const todayEst = Ascenso.getEstDateKey();
       const recs = usersCache.filter((u) => u.role === 'recruiter');
       const enriched = recs.map((r) => {
         const assigned = candidatesCache.filter((c) => Number(c.assigned_recruiter_id) === Number(r.id));
         const subs = submissionsCache.filter((a) => Number(a.added_by_user_id) === Number(r.id));
-        const todaySubs = subs.filter((a) => toIstDateStr(a.applied_at) === todayIst);
-        return { r, assigned, subs, todaySubs };
+        const todaySubs = subs.filter((a) => (a.est_date || Ascenso.getEstDateKey(a.applied_at)) === todayEst);
+        const uniqueSubNames = [...new Set(subs.map((a) => a.full_name).filter(Boolean))];
+        return { r, assigned, subs, todaySubs, uniqueSubNames };
       }).filter((x) => {
         if (!q) return true;
-        const names = x.assigned.map((c) => `${c.full_name} ${c.email}`).join(' ');
-        return `${x.r.full_name} ${x.r.email} ${names}`.toLowerCase().includes(q);
+        const assignedNames = x.assigned.map((c) => `${c.full_name} ${c.email}`).join(' ');
+        const subNames = x.subs.map((a) => `${a.full_name} ${a.email}`).join(' ');
+        return `${x.r.full_name} ${x.r.email} ${assignedNames} ${subNames}`.toLowerCase().includes(q);
       });
       const body = document.getElementById('adminRecruitersBody');
       if (!body) return;
       if (!enriched.length) {
-        body.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiters found. Click <strong>+ Add Recruiter</strong> to add one.</td></tr>';
+        body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiters found. Click <strong>+ Add Recruiter</strong> to add one.</td></tr>';
         return;
       }
-      body.innerHTML = enriched.map(({ r, assigned, subs, todaySubs }) => `
+      body.innerHTML = enriched.map(({ r, assigned, subs, todaySubs, uniqueSubNames }) => `
         <tr>
           <td>
             <strong>${Ascenso.escapeHtml(r.full_name)}</strong>
@@ -1154,7 +1170,15 @@
               ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${assigned.map((c) => `<span class="badge badge-blue" style="font-size:0.65rem;">${Ascenso.escapeHtml(c.full_name)}</span>`).join('')}</div>`
               : '<span style="font-size:0.78rem;color:var(--text-muted);">None assigned</span>'}
           </td>
-          <td><strong style="color:#4338ca;font-size:1rem;">${todaySubs.length}</strong></td>
+          <td>
+            ${uniqueSubNames.length
+              ? `<div style="display:flex;gap:4px;flex-wrap:wrap;max-width:260px;">
+                   ${uniqueSubNames.slice(0, 4).map((nm) => `<span class="badge badge-green" style="font-size:0.64rem;">${Ascenso.escapeHtml(nm)}</span>`).join('')}
+                   ${uniqueSubNames.length > 4 ? `<button type="button" class="badge badge-slate" style="font-size:0.64rem;border:none;cursor:pointer;" onclick="switchView('submissions');document.getElementById('adminSubRecFilter').value='${r.id}';renderAdminSubmissionsTable();">+${uniqueSubNames.length - 4} more</button>` : ''}
+                 </div>`
+              : '<span style="font-size:0.78rem;color:var(--text-muted);">None submitted</span>'}
+          </td>
+          <td><strong style="color:#4338ca;font-size:1rem;">${todaySubs.length}</strong><div style="font-size:0.66rem;color:var(--text-muted);">EST today</div></td>
           <td><strong style="color:#0284c7;font-size:1rem;">${subs.length}</strong></td>
           <td>
             <button class="btn ${r.hrms_access ? 'btn-blue' : 'btn-outline-dark'} btn-sm" onclick="toggleHrmsAccess(${r.id}, ${!r.hrms_access})">${r.hrms_access ? 'HRMS: ON' : 'Grant HRMS'}</button>
@@ -1172,30 +1196,51 @@
     }
     document.getElementById('adminRecSearch').addEventListener('input', renderAdminRecruitersTable);
 
-    function renderAdminSubmissionsTable() {
-      const q = (document.getElementById('adminSubSearch')?.value || '').trim().toLowerCase();
-      const sf = document.getElementById('adminSubStatusFilter')?.value || 'All';
-      const rf = document.getElementById('adminSubRecFilter')?.value || 'All';
-      let rows = submissionsCache.slice();
-      if (rf !== 'All') rows = rows.filter((a) => String(a.added_by_user_id) === rf);
-      if (sf !== 'All') rows = rows.filter((a) => a.status === sf);
-      if (q) {
-        rows = rows.filter((a) =>
-          `${a.current_company || ''} ${a.full_name} ${a.email} ${a.job_title} ${a.current_location || ''} ${a.recruiter_name || ''} ${a.recruiter_email || ''}`.toLowerCase().includes(q)
-        );
-      }
-      const body = document.getElementById('adminSubBody');
-      if (!rows.length) {
-        body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiter submissions found.</td></tr>';
-        return;
-      }
-      body.innerHTML = rows.map((a) => `
+    let adminSubViewMode = 'day';
+    function updateEstClockBadge() {
+      const el = document.getElementById('adminEstClockBadge');
+      if (!el) return;
+      const nowEst = Ascenso.formatEstDateTime(new Date().toISOString());
+      el.textContent = `Live ${nowEst.tz}: ${nowEst.date}, ${nowEst.time}`;
+    }
+    updateEstClockBadge();
+    setInterval(updateEstClockBadge, 30000);
+
+    function syncSubDatePillStyles() {
+      const dv = document.getElementById('adminSubDateFilter')?.value || '';
+      const todayKey = Ascenso.getEstDateKey();
+      const yestKey = Ascenso.getEstOffsetDateKey(-1);
+      const setBtn = (id, active) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.classList.toggle('btn-blue', active);
+        b.classList.toggle('btn-outline-dark', !active);
+      };
+      setBtn('adminSubAllDaysBtn', !dv);
+      setBtn('adminSubTodayEstBtn', dv === todayKey);
+      setBtn('adminSubYestEstBtn', dv === yestKey);
+      setBtn('adminSubViewDayBtn', adminSubViewMode === 'day');
+      setBtn('adminSubViewFlatBtn', adminSubViewMode === 'flat');
+    }
+
+    function renderAdminSubRow(a) {
+      const est = Ascenso.formatEstDateTime(a.applied_at);
+      return `
         <tr>
-          <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);"><strong>${Ascenso.formatDate(a.applied_at)}</strong></td>
+          <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);">
+            <strong>${Ascenso.escapeHtml(est.date)}</strong>
+            <div style="font-size:0.7rem;color:var(--text-muted);">${Ascenso.escapeHtml(est.time)}</div>
+          </td>
+          <td>
+            <span class="badge badge-blue" style="font-size:0.68rem;">${Ascenso.escapeHtml(a.recruiter_name || 'Recruiter')}</span>
+            <div style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">${Ascenso.escapeHtml(a.recruiter_email || '')}</div>
+          </td>
+          <td>
+            <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
+            <div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}${a.phone && a.phone !== '—' ? ' &bull; ' + Ascenso.escapeHtml(a.phone) : ''}</div>
+          </td>
           <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
-          <td><strong>${Ascenso.escapeHtml(a.full_name)}</strong><div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}</div></td>
           <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
-          <td><strong>${Ascenso.escapeHtml(a.recruiter_name || 'Recruiter')}</strong><div style="font-size:0.71rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.recruiter_email || '')}</div></td>
           <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
           <td>${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
           <td><button class="btn btn-outline-dark btn-sm" onclick="viewAdminSubJd(${a.id})">View JD</button></td>
@@ -1211,11 +1256,92 @@
             </div>
           </td>
         </tr>
-      `).join('');
+      `;
+    }
+
+    function renderAdminSubmissionsTable() {
+      syncSubDatePillStyles();
+      const q = (document.getElementById('adminSubSearch')?.value || '').trim().toLowerCase();
+      const sf = document.getElementById('adminSubStatusFilter')?.value || 'All';
+      const rf = document.getElementById('adminSubRecFilter')?.value || 'All';
+      const df = document.getElementById('adminSubDateFilter')?.value || '';
+
+      let baseRows = submissionsCache.slice();
+      if (df) baseRows = baseRows.filter((a) => (a.est_date || Ascenso.getEstDateKey(a.applied_at)) === df);
+      if (sf !== 'All') baseRows = baseRows.filter((a) => a.status === sf);
+      if (q) {
+        baseRows = baseRows.filter((a) =>
+          `${a.current_company || ''} ${a.full_name} ${a.email} ${a.job_title} ${a.current_location || ''} ${a.recruiter_name || ''} ${a.recruiter_email || ''}`.toLowerCase().includes(q)
+        );
+      }
+
+      // Clickable recruiter count breakdown strip (reflects selected EST date / filters)
+      const breakdownEl = document.getElementById('adminSubRecBreakdown');
+      if (breakdownEl) {
+        const recCounts = new Map();
+        for (const r of baseRows) {
+          const rid = String(r.added_by_user_id || 'unknown');
+          const cur = recCounts.get(rid) || { id: rid, name: r.recruiter_name || 'Recruiter', count: 0 };
+          cur.count += 1;
+          recCounts.set(rid, cur);
+        }
+        const sortedRecs = [...recCounts.values()].sort((a, b) => b.count - a.count);
+        const dayTag = df ? Ascenso.formatEstDayHeading(df) : 'All EST Days';
+        breakdownEl.innerHTML = `<span style="font-size:0.74rem;font-weight:700;color:var(--text-muted);margin-right:4px;">${Ascenso.escapeHtml(dayTag)} (${baseRows.length}):</span>` +
+          `<button type="button" class="badge ${rf === 'All' ? 'badge-blue' : 'badge-slate'}" style="border:none;cursor:pointer;font-size:0.68rem;" onclick="document.getElementById('adminSubRecFilter').value='All';renderAdminSubmissionsTable();">All (${baseRows.length})</button>` +
+          sortedRecs.map((rc) => `<button type="button" class="badge ${rf === rc.id ? 'badge-blue' : 'badge-slate'}" style="border:none;cursor:pointer;font-size:0.68rem;" onclick="document.getElementById('adminSubRecFilter').value='${rc.id}';renderAdminSubmissionsTable();">${Ascenso.escapeHtml(rc.name)}: ${rc.count}</button>`).join('');
+      }
+
+      const rows = rf !== 'All' ? baseRows.filter((a) => String(a.added_by_user_id) === rf) : baseRows;
+      const body = document.getElementById('adminSubBody');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiter submissions found for this filter.</td></tr>';
+        return;
+      }
+
+      if (adminSubViewMode === 'flat') {
+        body.innerHTML = rows.map(renderAdminSubRow).join('');
+        return;
+      }
+
+      // Group strictly day-by-day using America/New_York (EST/EDT)
+      const groups = new Map();
+      for (const a of rows) {
+        const key = a.est_date || Ascenso.getEstDateKey(a.applied_at) || 'unknown';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(a);
+      }
+      const sortedKeys = [...groups.keys()].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+      body.innerHTML = sortedKeys.map((dayKey) => {
+        const dayRows = groups.get(dayKey);
+        const perRec = new Map();
+        for (const x of dayRows) {
+          const nm = x.recruiter_name || 'Recruiter';
+          perRec.set(nm, (perRec.get(nm) || 0) + 1);
+        }
+        const recSummary = [...perRec.entries()].sort((a, b) => b[1] - a[1]).map(([nm, c]) => `${Ascenso.escapeHtml(nm)}: ${c}`).join(' &bull; ');
+        return `
+          <tr style="background:#eef2ff;">
+            <td colspan="10" style="padding:9px 14px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <strong style="color:#1e1b4b;font-size:0.84rem;">${Ascenso.escapeHtml(Ascenso.formatEstDayHeading(dayKey))} &mdash; ${dayRows.length} submission${dayRows.length === 1 ? '' : 's'}</strong>
+                <span style="font-size:0.73rem;color:#4338ca;font-weight:600;">${recSummary}</span>
+              </div>
+            </td>
+          </tr>
+          ${dayRows.map(renderAdminSubRow).join('')}
+        `;
+      }).join('');
     }
     document.getElementById('adminSubSearch').addEventListener('input', renderAdminSubmissionsTable);
     document.getElementById('adminSubStatusFilter').addEventListener('change', renderAdminSubmissionsTable);
     document.getElementById('adminSubRecFilter').addEventListener('change', renderAdminSubmissionsTable);
+    document.getElementById('adminSubDateFilter').addEventListener('change', renderAdminSubmissionsTable);
+    document.getElementById('adminSubAllDaysBtn').addEventListener('click', () => { document.getElementById('adminSubDateFilter').value = ''; renderAdminSubmissionsTable(); });
+    document.getElementById('adminSubTodayEstBtn').addEventListener('click', () => { document.getElementById('adminSubDateFilter').value = Ascenso.getEstDateKey(); renderAdminSubmissionsTable(); });
+    document.getElementById('adminSubYestEstBtn').addEventListener('click', () => { document.getElementById('adminSubDateFilter').value = Ascenso.getEstOffsetDateKey(-1); renderAdminSubmissionsTable(); });
+    document.getElementById('adminSubViewDayBtn').addEventListener('click', () => { adminSubViewMode = 'day'; renderAdminSubmissionsTable(); });
+    document.getElementById('adminSubViewFlatBtn').addEventListener('click', () => { adminSubViewMode = 'flat'; renderAdminSubmissionsTable(); });
 
     window.adminUpdateSubStatus = async function (id, status) {
       try {

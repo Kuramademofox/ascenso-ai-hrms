@@ -142,7 +142,7 @@
         </div>
 
         <div class="kpi-grid">
-          <div class="kpi-card"><div class="kpi-label">Today Applications</div><div class="kpi-val" id="ovTodayApps">0</div></div>
+          <div class="kpi-card"><div class="kpi-label">Today Applications (EST)</div><div class="kpi-val" id="ovTodayApps">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Total Applicants</div><div class="kpi-val blue" id="ovTotalApps">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Shortlisted</div><div class="kpi-val" id="ovShortlisted">0</div></div>
           <div class="kpi-card"><div class="kpi-label">Interviews</div><div class="kpi-val orange" id="ovInterviews">0</div></div>
@@ -196,16 +196,24 @@
           </div>
         </div>
 
-        <div class="card" style="margin-bottom:14px;padding:14px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-          <input type="search" id="appSearchInput" class="form-input" style="flex:1;min-width:240px;" placeholder="Search by company, candidate name, email, role, or location..." />
-          <span id="appCountLabel" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);"></span>
+        <div class="card" style="margin-bottom:14px;padding:14px 16px;display:grid;gap:10px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="btn btn-blue btn-sm" id="appAllDaysBtn">All Days</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="appTodayEstBtn">Today (EST)</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="appYestEstBtn">Yesterday (EST)</button>
+              <input type="date" id="appDateFilter" class="form-input" style="width:auto;padding:5px 10px;font-size:0.8rem;" title="Filter by EST submission date" />
+            </div>
+            <span id="appCountLabel" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);"></span>
+          </div>
+          <input type="search" id="appSearchInput" class="form-input" placeholder="Search by company, candidate name, email, role, or location..." />
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Date</th>
+                <th>Date &amp; Time (EST)</th>
                 <th>Company Name</th>
                 <th>Candidate Name</th>
                 <th>Role</th>
@@ -337,7 +345,7 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261229j"></script>
+  <script src="/app.js?v=20261229q"></script>
   <script src="/mock-interview.js?v=20261229h"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
@@ -845,11 +853,29 @@
     document.getElementById('refreshHrmsBtn').addEventListener('click', loadMyHrms);
 
     let recPage = 1;
-    const REC_PAGE_SIZE = 15;
+    const REC_PAGE_SIZE = 20;
+    function syncAppDatePills() {
+      const dv = document.getElementById('appDateFilter')?.value || '';
+      const todayKey = Ascenso.getEstDateKey();
+      const yestKey = Ascenso.getEstOffsetDateKey(-1);
+      const setBtn = (id, active) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.classList.toggle('btn-blue', active);
+        b.classList.toggle('btn-outline-dark', !active);
+      };
+      setBtn('appAllDaysBtn', !dv);
+      setBtn('appTodayEstBtn', dv === todayKey);
+      setBtn('appYestEstBtn', dv === yestKey);
+    }
+
     function renderAppsTable() {
+      syncAppDatePills();
       const filter = document.getElementById('appStatusFilter').value;
+      const df = document.getElementById('appDateFilter')?.value || '';
       const q = (document.getElementById('appSearchInput')?.value || '').trim().toLowerCase();
       let rows = filter === 'All' ? allApps.slice() : allApps.filter((a) => a.status === filter);
+      if (df) rows = rows.filter((a) => Ascenso.getEstDateKey(a.applied_at) === df);
       if (q) {
         rows = rows.filter((a) =>
           `${a.current_company || ''} ${a.full_name || ''} ${a.email || ''} ${a.job_title || ''} ${a.current_location || ''} ${a.job_location || ''} ${a.job_code || ''}`.toLowerCase().includes(q)
@@ -860,36 +886,61 @@
       const start = (recPage - 1) * REC_PAGE_SIZE;
       const pageRows = rows.slice(start, start + REC_PAGE_SIZE);
       const countEl = document.getElementById('appCountLabel');
-      if (countEl) countEl.textContent = `${rows.length} candidate${rows.length === 1 ? '' : 's'}`;
+      if (countEl) countEl.textContent = `${rows.length} candidate${rows.length === 1 ? '' : 's'}${df ? ' on ' + df + ' (EST)' : ''}`;
 
       if (!pageRows.length) {
         document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:32px;">No matching recruiter-added applicants found. Click <strong>+ Add Applicant</strong> above to add one.</td></tr>`;
         document.getElementById('recPagination').innerHTML = '';
         return;
       }
-      document.getElementById('recAppsBody').innerHTML = pageRows.map((a) => `
-        <tr>
-          <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);"><strong>${Ascenso.formatDate(a.applied_at)}</strong></td>
-          <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
-          <td>
-            <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
-            <div style="font-size:0.74rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}${a.phone && a.phone !== '—' ? ' &bull; ' + Ascenso.escapeHtml(a.phone) : ''}</div>
-            <span class="badge ${a.candidate_registered ? 'badge-green' : 'badge-amber'}" style="margin-top:4px;font-size:0.62rem;">${a.candidate_registered ? 'Synced to Candidate Portal' : 'Auto-links on Signup'}</span>
-          </td>
-          <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
-          <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
-          <td style="font-size:0.82rem;">${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
-          <td><button type="button" class="btn btn-outline-dark btn-sm" onclick="viewRecruiterJd(${a.id})">View JD</button></td>
-          <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
-          <td>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn btn-outline-dark btn-sm" onclick="viewApplicantResume(${a.id})">View Resume</button>
-              <button class="btn btn-blue btn-sm" onclick="openScheduleModal(${a.id}, '${Ascenso.escapeHtml(a.full_name).replace(/'/g, '')}')">Schedule</button>
-              <button class="btn btn-danger-outline btn-sm" onclick="deleteApplication(${a.id})">Delete</button>
-            </div>
-          </td>
-        </tr>
-      `).join('');
+
+      const groups = new Map();
+      for (const a of pageRows) {
+        const key = Ascenso.getEstDateKey(a.applied_at) || 'unknown';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(a);
+      }
+      const sortedKeys = [...groups.keys()].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+      document.getElementById('recAppsBody').innerHTML = sortedKeys.map((dayKey) => {
+        const dayRows = groups.get(dayKey);
+        const dayTotalAll = rows.filter((x) => (Ascenso.getEstDateKey(x.applied_at) || 'unknown') === dayKey).length;
+        return `
+          <tr style="background:#eef2ff;">
+            <td colspan="9" style="padding:8px 14px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
+              <strong style="color:#1e1b4b;font-size:0.82rem;">${Ascenso.escapeHtml(Ascenso.formatEstDayHeading(dayKey))} &mdash; ${dayTotalAll} submitted</strong>
+            </td>
+          </tr>
+          ${dayRows.map((a) => {
+            const est = Ascenso.formatEstDateTime(a.applied_at);
+            return `
+              <tr>
+                <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);">
+                  <strong>${Ascenso.escapeHtml(est.date)}</strong>
+                  <div style="font-size:0.7rem;color:var(--text-muted);">${Ascenso.escapeHtml(est.time)}</div>
+                </td>
+                <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
+                <td>
+                  <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
+                  <div style="font-size:0.74rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}${a.phone && a.phone !== '—' ? ' &bull; ' + Ascenso.escapeHtml(a.phone) : ''}</div>
+                  <span class="badge ${a.candidate_registered ? 'badge-green' : 'badge-amber'}" style="margin-top:4px;font-size:0.62rem;">${a.candidate_registered ? 'Synced to Candidate Portal' : 'Auto-links on Signup'}</span>
+                </td>
+                <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
+                <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
+                <td style="font-size:0.82rem;">${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
+                <td><button type="button" class="btn btn-outline-dark btn-sm" onclick="viewRecruiterJd(${a.id})">View JD</button></td>
+                <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
+                <td>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn btn-outline-dark btn-sm" onclick="viewApplicantResume(${a.id})">View Resume</button>
+                    <button class="btn btn-blue btn-sm" onclick="openScheduleModal(${a.id}, '${Ascenso.escapeHtml(a.full_name).replace(/'/g, '')}')">Schedule</button>
+                    <button class="btn btn-danger-outline btn-sm" onclick="deleteApplication(${a.id})">Delete</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        `;
+      }).join('');
       const pag = document.getElementById('recPagination');
       pag.innerHTML = totalPages > 1
         ? `<button type="button" class="btn btn-outline-dark btn-sm" ${recPage <= 1 ? 'disabled' : ''} onclick="recPage--;renderAppsTable()">&larr; Prev</button>
@@ -899,6 +950,10 @@
     }
     document.getElementById('appStatusFilter').addEventListener('change', () => { recPage = 1; renderAppsTable(); });
     document.getElementById('appSearchInput').addEventListener('input', () => { recPage = 1; renderAppsTable(); });
+    document.getElementById('appDateFilter').addEventListener('change', () => { recPage = 1; renderAppsTable(); });
+    document.getElementById('appAllDaysBtn').addEventListener('click', () => { document.getElementById('appDateFilter').value = ''; recPage = 1; renderAppsTable(); });
+    document.getElementById('appTodayEstBtn').addEventListener('click', () => { document.getElementById('appDateFilter').value = Ascenso.getEstDateKey(); recPage = 1; renderAppsTable(); });
+    document.getElementById('appYestEstBtn').addEventListener('click', () => { document.getElementById('appDateFilter').value = Ascenso.getEstOffsetDateKey(-1); recPage = 1; renderAppsTable(); });
 
     window.viewRecruiterJd = function (appId) {
       const a = allApps.find((x) => x.id === appId);

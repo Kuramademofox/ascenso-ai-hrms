@@ -276,6 +276,49 @@ function getCurrentISTMonth() {
   return getTodayISTDate().slice(0, 7);
 }
 
+// America/New_York (EST/EDT) helpers for recruiter submissions.
+// DB timestamps stay in UTC, HRMS attendance stays in IST, so IST & EST never clash.
+function parseUtcTimestamp(raw) {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s);
+  const norm = s.includes('T') ? s : s.replace(' ', 'T');
+  const d = new Date(hasTz ? norm : norm + 'Z');
+  return isNaN(d) ? null : d;
+}
+
+function getEstDateKeyFromUtc(raw) {
+  const d = raw ? parseUtcTimestamp(raw) : new Date();
+  if (!d) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+function getTodayESTDate() {
+  return getEstDateKeyFromUtc();
+}
+
+function formatEstPartsFromUtc(raw) {
+  const d = raw ? parseUtcTimestamp(raw) : new Date();
+  if (!d) return { est_date: '', est_time: '', est_tz: 'EST' };
+  const est_date = getEstDateKeyFromUtc(d.toISOString());
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZoneName: 'short',
+  }).formatToParts(d);
+  const est_tz = parts.find((p) => p.type === 'timeZoneName')?.value || 'EST';
+  const est_time = parts.filter((p) => p.type !== 'timeZoneName').map((p) => p.value).join('').trim() + ' ' + est_tz;
+  return { est_date, est_time, est_tz };
+}
+
 function normalizeMonthParam(raw) {
   const s = String(raw || '').trim();
   return /^\d{4}-\d{2}$/.test(s) ? s : getCurrentISTMonth();
@@ -1743,9 +1786,10 @@ async function handleAPI(req, res, url) {
         LEFT JOIN jobs j ON j.id = a.job_id
         LEFT JOIN users rec ON rec.id = a.added_by_user_id
         WHERE a.added_by_recruiter = 1
-        ORDER BY a.id DESC
+        ORDER BY a.applied_at DESC, a.id DESC
       `).all();
-      return sendJSON(res, 200, { submissions: rows });
+      const enriched = rows.map((r) => ({ ...r, ...formatEstPartsFromUtc(r.applied_at) }));
+      return sendJSON(res, 200, { submissions: enriched, todayEst: getTodayESTDate(), todayIst: getTodayISTDate() });
     }
 
     if (method === 'GET' && pathname === '/api/admin/hrms/shifts') {
@@ -2412,16 +2456,18 @@ async function handleAPI(req, res, url) {
     if (method === 'GET' && pathname === '/api/recruiter/overview') {
       const isElevated = session.role === 'admin' || session.role === 'co_admin';
       const todayIst = getTodayISTDate();
+      const todayEst = getTodayESTDate();
       // Recruiter KPIs reflect ONLY applicants submitted by that recruiter (not received candidate applications)
       const scopeWhere = isElevated
         ? 'WHERE a.added_by_recruiter = 1'
         : 'WHERE a.added_by_recruiter = 1 AND a.added_by_user_id = ?';
       const scopeArgs = isElevated ? [] : [session.id];
 
-      const [todayRes, assignedRes, shortRes, intRes, recentRes] = await db.batch([
+      const [todayCandRes, assignedRes, shortRes, intRes, recentRes] = await db.batch([
         {
-          sql: `SELECT COUNT(*) as c FROM applications a ${scopeWhere} AND date(a.applied_at, '+5 hours', '+30 minutes') = ?`,
-          args: [...scopeArgs, todayIst],
+          // Pull recent submissions (last 48h UTC covers any EST/EDT day accurately across US DST)
+          sql: `SELECT a.applied_at FROM applications a ${scopeWhere} AND a.applied_at >= datetime('now', '-48 hours')`,
+          args: [...scopeArgs],
         },
         isElevated
           ? { sql: "SELECT COUNT(*) as c FROM users WHERE role = 'candidate' AND assigned_recruiter_id IS NOT NULL", args: [] }
@@ -2445,14 +2491,16 @@ async function handleAPI(req, res, url) {
           args: [...scopeArgs],
         },
       ]);
+      const todayAppsEst = todayCandRes.rows.filter((r) => getEstDateKeyFromUtc(r.applied_at) === todayEst).length;
       const assignedCount = Number(assignedRes.rows[0]?.c || 0);
       return sendJSON(res, 200, {
-        todayApps: Number(todayRes.rows[0]?.c || 0),
+        todayApps: todayAppsEst,
         totalApplicants: assignedCount,
         totalApps: assignedCount,
         shortlisted: Number(shortRes.rows[0]?.c || 0),
         interviews: Number(intRes.rows[0]?.c || 0),
         recent: recentRes.rows,
+        todayEst,
         todayIst,
       });
     }
@@ -2771,23 +2819,28 @@ async function handleAPI(req, res, url) {
       const sql = `
         SELECT a.id, a.current_company, a.full_name,
                COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as title,
+               COALESCE(rec.full_name, 'Recruiter') as recruiter_name,
                a.ats_score, a.current_location,
                COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as jd, a.status,
                a.email, a.phone, a.experience_years, a.notice_period, a.expected_ctc, a.applied_at
         FROM applications a
         LEFT JOIN jobs j ON j.id = a.job_id
+        LEFT JOIN users rec ON rec.id = a.added_by_user_id
         WHERE a.added_by_recruiter = 1 ${isElevated ? '' : `AND ${RECRUITER_APP_SCOPE_SQL}`}
-        ORDER BY a.id DESC
+        ORDER BY a.applied_at DESC, a.id DESC
       `;
       const rows = isElevated
         ? await db.prepare(sql).all()
         : await db.prepare(sql).all(session.id, session.id, session.id);
-      return sendCSV(res, 'ascenso_recruiter_candidates.csv', [
-        ['ID', 'Company Name', 'Candidate Name', 'Role', 'ATS Score', 'Location', 'JD', 'Status', 'Email', 'Phone', 'Exp (Yrs)', 'Notice Period', 'Expected CTC', 'Added At'],
-        ...rows.map((r) => [
-          r.id, r.current_company, r.full_name, r.title, r.ats_score, r.current_location,
-          r.jd, r.status, r.email, r.phone, r.experience_years, r.notice_period, r.expected_ctc, r.applied_at,
-        ]),
+      return sendCSV(res, 'ascenso_recruiter_candidates_est.csv', [
+        ['ID', 'Submitted Date (EST)', 'Submitted Time (EST)', 'Submitted By (Recruiter)', 'Candidate Name', 'Company Name', 'Role', 'ATS Score', 'Location', 'JD', 'Status', 'Email', 'Phone', 'Exp (Yrs)', 'Notice Period', 'Expected CTC', 'Added At (UTC)'],
+        ...rows.map((r) => {
+          const est = formatEstPartsFromUtc(r.applied_at);
+          return [
+            r.id, est.est_date, est.est_time, r.recruiter_name, r.full_name, r.current_company, r.title, r.ats_score, r.current_location,
+            r.jd, r.status, r.email, r.phone, r.experience_years, r.notice_period, r.expected_ctc, r.applied_at,
+          ];
+        }),
       ]);
     }
 

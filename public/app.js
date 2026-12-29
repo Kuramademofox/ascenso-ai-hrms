@@ -95,11 +95,78 @@ window.Ascenso = (function () {
     }
   }
 
+  function parseUtcDate(iso) {
+    if (!iso) return null;
+    const raw = String(iso).trim();
+    if (!raw) return null;
+    const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+    const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T');
+    const d = new Date(hasTz ? normalized : normalized + 'Z');
+    return isNaN(d) ? null : d;
+  }
+
   function formatDate(iso) {
-    if (!iso) return '—';
-    const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
-    if (isNaN(d)) return iso;
+    const d = parseUtcDate(iso);
+    if (!d) return iso || '—';
     return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  // America/New_York (EST/EDT) helpers for recruiter submissions (auto-handles US DST, never clashes with IST HRMS)
+  function getEstDateKey(iso) {
+    const d = iso ? parseUtcDate(iso) : new Date();
+    if (!d) return '';
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+  }
+
+  function getEstOffsetDateKey(daysOffset = 0) {
+    const todayKey = getEstDateKey();
+    const dt = new Date(`${todayKey}T12:00:00Z`);
+    dt.setUTCDate(dt.getUTCDate() + Number(daysOffset || 0));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function formatEstDateTime(iso) {
+    const d = parseUtcDate(iso);
+    if (!d) return { key: '', date: '—', time: '', tz: 'EST', full: '—' };
+    const key = getEstDateKey(d.toISOString());
+    const date = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(d);
+    const timeParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZoneName: 'short',
+    }).formatToParts(d);
+    const tz = timeParts.find((p) => p.type === 'timeZoneName')?.value || 'EST';
+    const time = timeParts.filter((p) => p.type !== 'timeZoneName').map((p) => p.value).join('').trim() + ' ' + tz;
+    return { key, date, time, tz, full: `${date}, ${time}` };
+  }
+
+  function formatEstDayHeading(dateKey) {
+    if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return 'Unknown Date (EST)';
+    const dt = new Date(`${dateKey}T12:00:00Z`);
+    const nice = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(dt);
+    const todayKey = getEstDateKey();
+    const yestKey = getEstOffsetDateKey(-1);
+    if (dateKey === todayKey) return `Today (EST) — ${nice}`;
+    if (dateKey === yestKey) return `Yesterday (EST) — ${nice}`;
+    return `${nice} (EST)`;
   }
 
   function wirePasswordToggles() {
@@ -644,6 +711,11 @@ window.Ascenso = (function () {
     escapeHtml,
     statusBadgeClass,
     formatDate,
+    parseUtcDate,
+    getEstDateKey,
+    getEstOffsetDateKey,
+    formatEstDateTime,
+    formatEstDayHeading,
     wirePasswordToggles,
     readFileAsBase64,
     requireAuth,
