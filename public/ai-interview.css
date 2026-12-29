@@ -265,29 +265,7 @@ a { color: inherit; text-decoration: none; }
   width: min(340px, 70vw);
   height: min(340px, 70vw);
   display: block;
-  transition: opacity 0.4s ease;
 }
-.st-stage.has-avatar .st-orb-canvas { opacity: 0; pointer-events: none; position: absolute; }
-.st-avatar-video {
-  position: absolute; inset: 0;
-  width: 100%; height: 100%;
-  object-fit: cover; object-position: center 22%;
-  opacity: 0; transition: opacity 0.45s ease;
-  background: var(--st-video);
-}
-.st-stage.has-avatar .st-avatar-video { opacity: 1; }
-.st-avatar-vignette {
-  position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.25) 0%, transparent 22%, transparent 62%, rgba(0, 0, 0, 0.58) 100%);
-  opacity: 0; transition: opacity 0.4s ease;
-}
-.st-stage.has-avatar .st-avatar-vignette { opacity: 1; }
-.st-stage.has-avatar .st-state-chip {
-  position: absolute; top: 18px; right: 18px; margin-top: 0; z-index: 3;
-}
-.st-ai-nametag { z-index: 3; }
-.st-caption-bar { z-index: 3; }
-.st-pip { z-index: 4; }
 .st-ai-nametag {
   position: absolute; top: 18px; left: 18px;
   display: flex; align-items: center; gap: 10px;
