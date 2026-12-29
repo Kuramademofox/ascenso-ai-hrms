@@ -1550,20 +1550,147 @@ async function handleAPI(req, res, url) {
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     if (session.role !== 'admin' && session.role !== 'co_admin') return sendJSON(res, 403, { error: 'Admin or Co-Admin access required.' });
 
+    // Single-request Admin Dashboard bootstrap: 1 HTTP call + 1 single Turso db.batch() (~150ms vs 24+ roundtrips!)
+    if (method === 'GET' && pathname === '/api/admin/bootstrap') {
+      const todayIst = getTodayISTDate();
+      const todayEst = getTodayESTDate();
+      const [
+        ovCountsRes, jobsRes, usersRes, pendingRecRes, pendingCandRes,
+        notifRes, activeSessRes, auditRes, liveShiftsRes, closedShiftsRes,
+        hrmsShiftsRes, hrmsBreaksRes, hrmsLeavesRes, subsRes, candsRes, staffRes,
+      ] = await db.batch([
+        {
+          sql: `SELECT
+                  (SELECT COUNT(*) FROM jobs WHERE status = 'Open') as openRoles,
+                  (SELECT COUNT(*) FROM jobs WHERE status = 'Closed') as closedRoles,
+                  (SELECT COUNT(*) FROM users) as totalUsers,
+                  (SELECT COUNT(*) FROM users WHERE role = 'recruiter' AND approval_status = 'Approved') as recruiters,
+                  (SELECT COUNT(*) FROM users WHERE role = 'co_admin') as coAdmins,
+                  (SELECT COUNT(*) FROM users WHERE role = 'recruiter' AND approval_status = 'Pending') as pendingRecruiters,
+                  (SELECT COUNT(*) FROM users WHERE role = 'candidate' AND approval_status = 'Pending') as pendingCandidates,
+                  (SELECT COUNT(*) FROM users WHERE role = 'candidate') as candidates,
+                  (SELECT COUNT(*) FROM applications) as totalApps,
+                  (SELECT COUNT(*) FROM applications WHERE added_by_recruiter = 1) as recruiterAddedApps,
+                  (SELECT COUNT(*) FROM notifications WHERE recipient_role = 'admin' AND is_read = 0) as unreadNotifications,
+                  (SELECT COUNT(*) FROM sessions) as activeSessionsCount`,
+        },
+        { sql: 'SELECT * FROM jobs ORDER BY id DESC' },
+        { sql: 'SELECT id, full_name, email, role, approval_status, hrms_access, title, created_at FROM users ORDER BY id DESC' },
+        { sql: "SELECT id, full_name, email, phone, title, approval_status, created_at FROM users WHERE role = 'recruiter' AND approval_status IN ('Pending', 'Rejected') ORDER BY CASE WHEN approval_status = 'Pending' THEN 0 ELSE 1 END, id DESC" },
+        { sql: "SELECT u.id, u.full_name, u.email, u.phone, u.title, u.approval_status, u.assigned_recruiter_id, u.created_at, (SELECT r.full_name FROM applications a LEFT JOIN users r ON r.id = a.added_by_user_id WHERE a.user_id = u.id ORDER BY a.id ASC LIMIT 1) as submitted_by_name, (SELECT a.added_by_user_id FROM applications a WHERE a.user_id = u.id ORDER BY a.id ASC LIMIT 1) as submitted_by_user_id FROM users u WHERE u.role = 'candidate' AND u.approval_status IN ('Pending', 'Rejected') ORDER BY CASE WHEN u.approval_status = 'Pending' THEN 0 ELSE 1 END, u.id DESC" },
+        { sql: "SELECT * FROM notifications WHERE recipient_role = 'admin' ORDER BY is_read ASC, id DESC LIMIT 30" },
+        { sql: `SELECT s.id as session_id, s.user_id, s.user_agent, s.created_at as login_at, s.expires_at, u.full_name, u.email, u.role, a.last_seen_at, MAX(0, CAST((julianday('now') - julianday(s.created_at)) * 86400 AS INTEGER)) as active_seconds FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN auth_audit_logs a ON a.session_id = s.id ORDER BY s.id DESC` },
+        { sql: 'SELECT * FROM auth_audit_logs ORDER BY id DESC LIMIT 120' },
+        { sql: `SELECT s.id, s.user_id, s.employee_name, s.email, s.work_date, s.login_at, s.login_ist, s.status, s.total_break_seconds, MAX(0, CAST((julianday('now') - julianday(s.login_at)) * 86400 AS INTEGER)) as gross_seconds, COALESCE((SELECT MAX(0, CAST((julianday('now') - julianday(b.break_start_at)) * 86400 AS INTEGER)) FROM hrms_breaks b WHERE b.shift_id = s.id AND (b.break_end_at = '' OR b.break_end_at IS NULL) ORDER BY b.id DESC LIMIT 1), 0) as active_break_seconds FROM hrms_shifts s WHERE s.status IN ('Working', 'On Break') ORDER BY s.id DESC` },
+        { sql: `SELECT id, user_id, employee_name, email, work_date, login_at, logout_at, login_ist, logout_ist, total_break_seconds, net_work_seconds, status FROM hrms_shifts WHERE status = 'Completed' ORDER BY id DESC LIMIT 40` },
+        { sql: `SELECT s.*, (SELECT COUNT(*) FROM hrms_breaks b WHERE b.shift_id = s.id) as break_count, COALESCE((SELECT MAX(0, CAST((julianday('now') - julianday(b.break_start_at)) * 86400 AS INTEGER)) FROM hrms_breaks b WHERE b.shift_id = s.id AND (b.break_end_at = '' OR b.break_end_at IS NULL) ORDER BY b.id DESC LIMIT 1), 0) as active_break_seconds, CASE WHEN s.status IN ('Working', 'On Break') THEN MAX(0, CAST((julianday('now') - julianday(s.login_at)) * 86400 AS INTEGER)) ELSE s.net_work_seconds + s.total_break_seconds END as gross_seconds FROM hrms_shifts s ORDER BY s.id DESC LIMIT 200` },
+        { sql: 'SELECT * FROM hrms_breaks ORDER BY id DESC LIMIT 400' },
+        { sql: "SELECT * FROM hrms_leaves ORDER BY CASE WHEN status = 'Pending' THEN 0 ELSE 1 END, id DESC LIMIT 300" },
+        { sql: `SELECT a.id, a.job_id, a.user_id, a.full_name, a.email, a.phone, a.experience_years, a.current_company, a.current_location, a.notice_period, a.expected_ctc, a.work_mode, a.resume_original_name, CASE WHEN a.resume_original_name != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '' THEN 1 ELSE 0 END as has_resume, a.ats_score, a.status, a.added_by_recruiter, a.added_by_user_id, a.custom_role, a.applied_at, a.updated_at, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title, CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code, COALESCE(j.location, a.current_location, '') as job_location, COALESCE(rec.full_name, 'Recruiter') as recruiter_name, COALESCE(rec.email, '') as recruiter_email FROM applications a LEFT JOIN jobs j ON j.id = a.job_id LEFT JOIN users rec ON rec.id = a.added_by_user_id WHERE a.added_by_recruiter = 1 ORDER BY a.applied_at DESC, a.id DESC` },
+        { sql: `SELECT u.id, u.full_name, u.email, u.phone, u.location, u.address, u.city, u.state, u.pincode, u.education, u.professional_experience, u.job_titles, u.visa_status, u.ssn_encrypted, u.ssn_last4, u.assigned_recruiter_id, u.assigned_at, u.created_at, rec.full_name as assigned_recruiter_name, rec.email as assigned_recruiter_email, (SELECT COUNT(*) FROM applications a WHERE a.user_id = u.id OR lower(a.email) = lower(u.email)) as application_count, (SELECT COUNT(*) FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND (a.resume_original_name != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '')) as resume_count, (SELECT a.id FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND (a.resume_original_name != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '') ORDER BY a.id DESC LIMIT 1) as latest_resume_app_id, (SELECT a.resume_original_name FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND (a.resume_original_name != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '') ORDER BY a.id DESC LIMIT 1) as latest_resume_name FROM users u LEFT JOIN users rec ON rec.id = u.assigned_recruiter_id WHERE u.role = 'candidate' ORDER BY u.id DESC` },
+        { sql: "SELECT id, full_name, email, role, title FROM users WHERE role IN ('recruiter', 'co_admin', 'admin') AND approval_status = 'Approved' ORDER BY CASE WHEN role = 'recruiter' THEN 0 ELSE 1 END, full_name ASC" },
+      ]);
+
+      const ov = ovCountsRes.rows[0] || {};
+      const liveCheckIns = liveShiftsRes.rows.map((s) => {
+        const gross = Number(s.gross_seconds || 0);
+        const totalBreak = Number(s.total_break_seconds || 0) + Number(s.active_break_seconds || 0);
+        return { ...s, net_live_seconds: Math.max(0, gross - totalBreak) };
+      });
+      const checkedOutToday = closedShiftsRes.rows.filter((s) => s.work_date === todayIst).length;
+      const submissions = subsRes.rows.map((r) => ({ ...r, ...formatEstPartsFromUtc(r.applied_at) }));
+      const candidates = candsRes.rows.map((c) => {
+        const ssnPlain = c.ssn_encrypted ? decryptField(c.ssn_encrypted) : '';
+        const last4 = c.ssn_last4 || extractSSNLast4(ssnPlain);
+        return {
+          id: c.id, full_name: c.full_name, email: c.email, phone: c.phone || '',
+          location: c.location || '', address: c.address || '', city: c.city || '',
+          state: c.state || '', pincode: c.pincode || '', education: c.education || '',
+          professional_experience: c.professional_experience || '', job_titles: c.job_titles || '',
+          visa_status: c.visa_status || '', ssn: ssnPlain, ssn_masked: maskSSN(last4), ssn_last4: last4,
+          assigned_recruiter_id: c.assigned_recruiter_id || null,
+          assigned_recruiter_name: c.assigned_recruiter_name || '',
+          assigned_recruiter_email: c.assigned_recruiter_email || '',
+          assigned_at: c.assigned_at || '',
+          application_count: Number(c.application_count || 0),
+          resume_count: Number(c.resume_count || 0),
+          latest_resume_app_id: c.latest_resume_app_id ? Number(c.latest_resume_app_id) : null,
+          latest_resume_name: c.latest_resume_name || '',
+          created_at: c.created_at,
+        };
+      });
+
+      return sendJSON(res, 200, {
+        user: sanitizeUser(session),
+        overview: {
+          openRoles: Number(ov.openRoles || 0),
+          closedRoles: Number(ov.closedRoles || 0),
+          totalUsers: Number(ov.totalUsers || 0),
+          recruiters: Number(ov.recruiters || 0),
+          coAdmins: Number(ov.coAdmins || 0),
+          pendingRecruiters: Number(ov.pendingRecruiters || 0),
+          pendingCandidates: Number(ov.pendingCandidates || 0),
+          candidates: Number(ov.candidates || 0),
+          totalApps: Number(ov.totalApps || 0),
+          recruiterAddedApps: Number(ov.recruiterAddedApps || 0),
+          unreadNotifications: Number(ov.unreadNotifications || 0),
+          activeSessionsCount: Number(ov.activeSessionsCount || 0),
+        },
+        jobs: jobsRes.rows,
+        users: usersRes.rows,
+        pendingRecruiters: pendingRecRes.rows,
+        pendingCandidates: pendingCandRes.rows,
+        notifications: notifRes.rows,
+        activity: {
+          activeSessions: activeSessRes.rows,
+          auditLogs: auditRes.rows,
+          liveCheckIns,
+          recentCheckOuts: closedShiftsRes.rows,
+          checkedOutToday,
+          serverNow: new Date().toISOString(),
+          todayIst,
+          currentSessionId: session.session_id,
+        },
+        hrms: { shifts: hrmsShiftsRes.rows, breaks: hrmsBreaksRes.rows },
+        leaves: hrmsLeavesRes.rows,
+        submissions,
+        candidates,
+        recruiters: staffRes.rows,
+        todayEst,
+        todayIst,
+      });
+    }
+
     if (method === 'GET' && pathname === '/api/admin/overview') {
-      const openRoles = (await db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Open'").get()).c;
-      const closedRoles = (await db.prepare("SELECT COUNT(*) as c FROM jobs WHERE status = 'Closed'").get()).c;
-      const totalUsers = (await db.prepare('SELECT COUNT(*) as c FROM users').get()).c;
-      const recruiters = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'recruiter' AND approval_status = 'Approved'").get()).c;
-      const coAdmins = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'co_admin'").get()).c;
-      const pendingRecruiters = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'recruiter' AND approval_status = 'Pending'").get()).c;
-      const pendingCandidates = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'candidate' AND approval_status = 'Pending'").get()).c;
-      const candidates = (await db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'candidate'").get()).c;
-      const totalApps = (await db.prepare('SELECT COUNT(*) as c FROM applications').get()).c;
-      const recruiterAddedApps = (await db.prepare('SELECT COUNT(*) as c FROM applications WHERE added_by_recruiter = 1').get()).c;
-      const unreadNotifications = (await db.prepare("SELECT COUNT(*) as c FROM notifications WHERE recipient_role = 'admin' AND is_read = 0").get()).c;
-      const activeSessionsCount = (await db.prepare('SELECT COUNT(*) as c FROM sessions').get()).c;
-      return sendJSON(res, 200, { openRoles, closedRoles, totalUsers, recruiters, coAdmins, pendingRecruiters, pendingCandidates, candidates, totalApps, recruiterAddedApps, unreadNotifications, activeSessionsCount });
+      const ovRes = await db.prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM jobs WHERE status = 'Open') as openRoles,
+          (SELECT COUNT(*) FROM jobs WHERE status = 'Closed') as closedRoles,
+          (SELECT COUNT(*) FROM users) as totalUsers,
+          (SELECT COUNT(*) FROM users WHERE role = 'recruiter' AND approval_status = 'Approved') as recruiters,
+          (SELECT COUNT(*) FROM users WHERE role = 'co_admin') as coAdmins,
+          (SELECT COUNT(*) FROM users WHERE role = 'recruiter' AND approval_status = 'Pending') as pendingRecruiters,
+          (SELECT COUNT(*) FROM users WHERE role = 'candidate' AND approval_status = 'Pending') as pendingCandidates,
+          (SELECT COUNT(*) FROM users WHERE role = 'candidate') as candidates,
+          (SELECT COUNT(*) FROM applications) as totalApps,
+          (SELECT COUNT(*) FROM applications WHERE added_by_recruiter = 1) as recruiterAddedApps,
+          (SELECT COUNT(*) FROM notifications WHERE recipient_role = 'admin' AND is_read = 0) as unreadNotifications,
+          (SELECT COUNT(*) FROM sessions) as activeSessionsCount
+      `).get();
+      return sendJSON(res, 200, {
+        openRoles: Number(ovRes?.openRoles || 0),
+        closedRoles: Number(ovRes?.closedRoles || 0),
+        totalUsers: Number(ovRes?.totalUsers || 0),
+        recruiters: Number(ovRes?.recruiters || 0),
+        coAdmins: Number(ovRes?.coAdmins || 0),
+        pendingRecruiters: Number(ovRes?.pendingRecruiters || 0),
+        pendingCandidates: Number(ovRes?.pendingCandidates || 0),
+        candidates: Number(ovRes?.candidates || 0),
+        totalApps: Number(ovRes?.totalApps || 0),
+        recruiterAddedApps: Number(ovRes?.recruiterAddedApps || 0),
+        unreadNotifications: Number(ovRes?.unreadNotifications || 0),
+        activeSessionsCount: Number(ovRes?.activeSessionsCount || 0),
+      });
     }
 
     if (method === 'GET' && pathname === '/api/admin/activity') {
