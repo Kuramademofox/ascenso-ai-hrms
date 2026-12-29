@@ -1774,7 +1774,9 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/admin/submissions') {
-      const rows = await db.prepare(`
+      const recruiterIdParam = searchParams.get('recruiterId');
+      const recFilterId = recruiterIdParam && /^\d+$/.test(recruiterIdParam) ? Number(recruiterIdParam) : null;
+      const baseSql = `
         SELECT ${APP_LIST_COLS_SQL},
                COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
                CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
@@ -1785,9 +1787,12 @@ async function handleAPI(req, res, url) {
         FROM applications a
         LEFT JOIN jobs j ON j.id = a.job_id
         LEFT JOIN users rec ON rec.id = a.added_by_user_id
-        WHERE a.added_by_recruiter = 1
+        WHERE a.added_by_recruiter = 1 ${recFilterId ? 'AND a.added_by_user_id = ?' : ''}
         ORDER BY a.applied_at DESC, a.id DESC
-      `).all();
+      `;
+      const rows = recFilterId
+        ? await db.prepare(baseSql).all(recFilterId)
+        : await db.prepare(baseSql).all();
       const enriched = rows.map((r) => ({ ...r, ...formatEstPartsFromUtc(r.applied_at) }));
       return sendJSON(res, 200, { submissions: enriched, todayEst: getTodayESTDate(), todayIst: getTodayISTDate() });
     }
@@ -2862,6 +2867,8 @@ async function handleAPI(req, res, url) {
 
     if (method === 'GET' && pathname === '/api/recruiter/export/applications.csv') {
       const isElevated = session.role === 'admin' || session.role === 'co_admin';
+      const recParam = searchParams.get('recruiterId');
+      const recFilterId = isElevated && recParam && /^\d+$/.test(recParam) ? Number(recParam) : null;
       const sql = `
         SELECT a.id, a.current_company, a.full_name,
                COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as title,
@@ -2872,13 +2879,14 @@ async function handleAPI(req, res, url) {
         FROM applications a
         LEFT JOIN jobs j ON j.id = a.job_id
         LEFT JOIN users rec ON rec.id = a.added_by_user_id
-        WHERE a.added_by_recruiter = 1 ${isElevated ? '' : `AND ${RECRUITER_APP_SCOPE_SQL}`}
+        WHERE a.added_by_recruiter = 1 ${isElevated ? (recFilterId ? 'AND a.added_by_user_id = ?' : '') : `AND ${RECRUITER_APP_SCOPE_SQL}`}
         ORDER BY a.applied_at DESC, a.id DESC
       `;
       const rows = isElevated
-        ? await db.prepare(sql).all()
+        ? (recFilterId ? await db.prepare(sql).all(recFilterId) : await db.prepare(sql).all())
         : await db.prepare(sql).all(session.id, session.id, session.id);
-      return sendCSV(res, 'ascenso_recruiter_candidates_est.csv', [
+      const fname = recFilterId ? `ascenso_recruiter_${recFilterId}_submissions_est.csv` : 'ascenso_recruiter_candidates_est.csv';
+      return sendCSV(res, fname, [
         ['ID', 'Submitted Date (EST)', 'Submitted Time (EST)', 'Submitted By (Recruiter)', 'Candidate Name', 'Company Name', 'Role', 'ATS Score', 'Location', 'JD', 'Status', 'Email', 'Phone', 'Exp (Yrs)', 'Notice Period', 'Expected CTC', 'Added At (UTC)'],
         ...rows.map((r) => {
           const est = formatEstPartsFromUtc(r.applied_at);

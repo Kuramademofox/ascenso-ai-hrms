@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recruiter Submissions (EST) — ASCENSO AI Admin</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=20261229p" />
+  <script>
+    try {
+      const t = localStorage.getItem('ascenso_theme');
+      if (t === 'mila') document.documentElement.setAttribute('data-theme', 'mila');
+    } catch {}
+  </script>
+  <style>
+    body { background: #f2f2f7; }
+    .subpage-bar {
+      position: sticky; top: 0; z-index: 35;
+      background: rgba(242, 242, 247, 0.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+    }
+    .subpage-bar-inner {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; min-height: 64px; padding: 10px 0; flex-wrap: wrap;
+    }
+    .subpage-wrap { padding: 24px 0 48px; }
+    .rec-hero-card {
+      background: #ffffff;
+      border: 1px solid rgba(0, 0, 0, 0.05);
+      border-radius: var(--radius-md);
+      padding: 18px 22px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
+    }
+    .rec-avatar {
+      width: 46px; height: 46px; border-radius: 13px;
+      background: var(--grad-ocean); color: #fff;
+      display: grid; place-items: center;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 800; font-size: 1.15rem; flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <header class="subpage-bar">
+    <div class="container subpage-bar-inner">
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <a href="/admin-dashboard.html" class="brand" aria-label="ASCENSO AI">
+          <span class="brand-mark" id="pageLogo"></span>
+          <span class="brand-text">
+            <span class="brand-name">ASCENSO AI</span>
+            <span class="brand-sub">Admin Submissions</span>
+          </span>
+        </a>
+        <a href="/admin-dashboard.html#submissions" class="btn btn-outline-dark btn-sm">&larr; Back to Submissions</a>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span id="liveEstBadge" class="badge badge-blue" style="font-size:0.74rem;padding:6px 10px;">EST: --</span>
+        <select id="recSwitcher" class="form-select" style="width:auto;min-width:190px;padding:6px 10px;font-size:0.82rem;" aria-label="Switch Recruiter"></select>
+        <a id="exportRecCsvBtn" href="/api/recruiter/export/applications.csv" class="btn btn-blue btn-sm">Export CSV (EST)</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container subpage-wrap">
+    <section class="rec-hero-card">
+      <div style="display:flex;align-items:center;gap:14px;min-width:0;">
+        <div class="rec-avatar" id="recAvatar">R</div>
+        <div style="min-width:0;">
+          <h1 id="recTitle" style="font-size:1.35rem;line-height:1.2;color:var(--text-primary);margin:0;">Loading recruiter...</h1>
+          <div id="recSubtitle" style="font-size:0.84rem;color:var(--text-muted);margin-top:3px;">Dedicated submissions view (EST / America/New_York)</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline-dark btn-sm" id="refreshBtn">Refresh</button>
+      </div>
+    </section>
+
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-label">Submissions Shown</div><div class="kpi-val" id="kpiShown">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">Unique Positions</div><div class="kpi-val blue" id="kpiRoles">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">Unique Candidates</div><div class="kpi-val orange" id="kpiCands">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">Avg ATS Score</div><div class="kpi-val" id="kpiAvgAts">—</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;padding:14px 16px;display:grid;gap:10px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-blue btn-sm" id="allDaysBtn">All Days</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="todayEstBtn">Today (EST)</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="yestEstBtn">Yesterday (EST)</button>
+          <input type="date" id="dateFilter" class="form-input" style="width:auto;padding:5px 10px;font-size:0.8rem;" title="Filter by EST date" />
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <select id="statusFilter" class="form-select" style="width:auto;padding:6px 10px;font-size:0.82rem;">
+            <option value="All">All Statuses</option>
+            <option value="Applied">Applied</option>
+            <option value="Shortlisted">Shortlisted</option>
+            <option value="Interview">Interview</option>
+            <option value="Offered">Offered</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+          <button type="button" class="btn btn-blue btn-sm" id="viewDayBtn">Day-by-Day</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="viewFlatBtn">Flat Table</button>
+        </div>
+      </div>
+      <input type="search" id="searchInput" class="form-input" placeholder="Search by candidate name, company, position / role, email, or location..." />
+      <div id="candPillsBar" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date &amp; Time (EST)</th>
+            <th>Candidate</th>
+            <th>Company</th>
+            <th>Position / Role</th>
+            <th>ATS</th>
+            <th>Location</th>
+            <th>JD</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="subsBody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal-card" style="width:min(100%, 760px);">
+      <div class="modal-head">
+        <h3 id="modalTitle">Details</h3>
+        <button type="button" class="modal-close" id="modalClose">&times;</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=20261229q"></script>
+  <script>
+    document.getElementById('pageLogo').innerHTML = Ascenso.LOGO_SVG;
+
+    const params = new URLSearchParams(location.search);
+    let activeRecId = params.get('recruiter') || '';
+    const initialDate = params.get('date') || '';
+    let selectedCand = 'All';
+    let viewMode = 'day';
+    let allSubs = [];
+    let recruitersList = [];
+
+    const modal = document.getElementById('modalBackdrop');
+    document.getElementById('modalClose').addEventListener('click', () => modal.classList.remove('open'));
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+    function openModal(title, html) {
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalBody').innerHTML = html;
+      modal.classList.add('open');
+    }
+
+    function updateClock() {
+      const el = document.getElementById('liveEstBadge');
+      if (!el) return;
+      const now = Ascenso.formatEstDateTime(new Date().toISOString());
+      el.textContent = `Live ${now.tz}: ${now.date}, ${now.time}`;
+    }
+    updateClock();
+    setInterval(updateClock, 30000);
+
+    function syncUrl() {
+      const url = new URL(location.href);
+      if (activeRecId) url.searchParams.set('recruiter', activeRecId);
+      const dv = document.getElementById('dateFilter').value;
+      if (dv) url.searchParams.set('date', dv);
+      else url.searchParams.delete('date');
+      history.replaceState({}, '', url.toString());
+    }
+
+    function syncButtons() {
+      const dv = document.getElementById('dateFilter').value;
+      const todayKey = Ascenso.getEstDateKey();
+      const yestKey = Ascenso.getEstOffsetDateKey(-1);
+      const toggle = (id, on) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.classList.toggle('btn-blue', on);
+        b.classList.toggle('btn-outline-dark', !on);
+      };
+      toggle('allDaysBtn', !dv);
+      toggle('todayEstBtn', dv === todayKey);
+      toggle('yestEstBtn', dv === yestKey);
+      toggle('viewDayBtn', viewMode === 'day');
+      toggle('viewFlatBtn', viewMode === 'flat');
+    }
+
+    function renderRow(a) {
+      const est = Ascenso.formatEstDateTime(a.applied_at);
+      return `
+        <tr>
+          <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);">
+            <strong>${Ascenso.escapeHtml(est.date)}</strong>
+            <div style="font-size:0.7rem;color:var(--text-muted);">${Ascenso.escapeHtml(est.time)}</div>
+          </td>
+          <td>
+            <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
+            <div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}${a.phone && a.phone !== '—' ? ' &bull; ' + Ascenso.escapeHtml(a.phone) : ''}</div>
+          </td>
+          <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
+          <td>
+            <strong>${Ascenso.escapeHtml(a.job_title)}</strong>
+            <div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div>
+          </td>
+          <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
+          <td>${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
+          <td><button type="button" class="btn btn-outline-dark btn-sm" onclick="viewJd(${a.id})">View JD</button></td>
+          <td>
+            <select class="form-select" style="padding:4px 8px;font-size:0.76rem;width:auto;" onchange="updateStatus(${a.id}, this.value)">
+              ${['Applied','Shortlisted','Interview','Offered','Rejected'].map((st) => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+            </select>
+          </td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-blue btn-sm" onclick="viewResume(${a.id})">Resume</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteSub(${a.id})">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }
+
+    function render() {
+      syncButtons();
+      syncUrl();
+      const df = document.getElementById('dateFilter').value;
+      const sf = document.getElementById('statusFilter').value;
+      const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+
+      let baseRows = allSubs.slice();
+      if (df) baseRows = baseRows.filter((a) => (a.est_date || Ascenso.getEstDateKey(a.applied_at)) === df);
+      if (sf !== 'All') baseRows = baseRows.filter((a) => a.status === sf);
+      if (q) {
+        baseRows = baseRows.filter((a) =>
+          `${a.full_name} ${a.email} ${a.current_company || ''} ${a.job_title} ${a.current_location || ''} ${a.job_code || ''}`.toLowerCase().includes(q)
+        );
+      }
+
+      // Clickable candidate filter pills
+      const candMap = new Map();
+      for (const r of baseRows) {
+        const key = String(r.full_name || 'Unknown').trim().toLowerCase();
+        const cur = candMap.get(key) || { key, name: r.full_name || 'Unknown', count: 0 };
+        cur.count += 1;
+        candMap.set(key, cur);
+      }
+      const candBar = document.getElementById('candPillsBar');
+      const candSorted = [...candMap.values()].sort((a, b) => b.count - a.count);
+      candBar.innerHTML = `<span style="font-size:0.74rem;font-weight:700;color:var(--text-muted);margin-right:4px;">Candidates:</span>` +
+        `<button type="button" class="badge ${selectedCand === 'All' ? 'badge-blue' : 'badge-slate'}" style="border:none;cursor:pointer;font-size:0.68rem;" onclick="selectedCand='All';render();">All (${baseRows.length})</button>` +
+        candSorted.map((c) => `<button type="button" class="badge ${selectedCand === c.key ? 'badge-blue' : 'badge-slate'}" style="border:none;cursor:pointer;font-size:0.68rem;" onclick="selectedCand='${c.key.replace(/'/g, "\\'")}';render();">${Ascenso.escapeHtml(c.name)}: ${c.count}</button>`).join('');
+
+      const rows = selectedCand === 'All'
+        ? baseRows
+        : baseRows.filter((a) => String(a.full_name || '').trim().toLowerCase() === selectedCand);
+
+      // KPIs
+      const uniqueRoles = new Set(rows.map((a) => `${(a.current_company || '').trim().toLowerCase()}|${(a.job_title || '').trim().toLowerCase()}`)).size;
+      const uniqueCands = new Set(rows.map((a) => String(a.full_name || '').trim().toLowerCase())).size;
+      const avgAts = rows.length ? Math.round(rows.reduce((s, x) => s + (Number(x.ats_score) || 0), 0) / rows.length) : null;
+      document.getElementById('kpiShown').textContent = rows.length;
+      document.getElementById('kpiRoles').textContent = uniqueRoles;
+      document.getElementById('kpiCands').textContent = uniqueCands;
+      document.getElementById('kpiAvgAts').textContent = avgAts !== null ? `${avgAts}/100` : '—';
+
+      const body = document.getElementById('subsBody');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:32px;">No submissions found for this filter.</td></tr>';
+        return;
+      }
+
+      if (viewMode === 'flat') {
+        body.innerHTML = rows.map(renderRow).join('');
+        return;
+      }
+
+      const groups = new Map();
+      for (const a of rows) {
+        const key = a.est_date || Ascenso.getEstDateKey(a.applied_at) || 'unknown';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(a);
+      }
+      const sortedKeys = [...groups.keys()].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+      body.innerHTML = sortedKeys.map((dayKey) => {
+        const dayRows = groups.get(dayKey);
+        const rolesToday = new Set(dayRows.map((x) => `${(x.current_company || '').trim().toLowerCase()}|${(x.job_title || '').trim().toLowerCase()}`)).size;
+        return `
+          <tr style="background:#eef2ff;">
+            <td colspan="9" style="padding:9px 14px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <strong style="color:#1e1b4b;font-size:0.84rem;">${Ascenso.escapeHtml(Ascenso.formatEstDayHeading(dayKey))} &mdash; ${dayRows.length} submission${dayRows.length === 1 ? '' : 's'}</strong>
+                <span style="font-size:0.73rem;color:#4338ca;font-weight:600;">${rolesToday} different position${rolesToday === 1 ? '' : 's'}</span>
+              </div>
+            </td>
+          </tr>
+          ${dayRows.map(renderRow).join('')}
+        `;
+      }).join('');
+    }
+
+    async function loadPage() {
+      const auth = await Ascenso.requireAuth('admin');
+      if (!auth) return;
+
+      const [usersData, subData] = await Promise.all([
+        Ascenso.api('/api/admin/users'),
+        Ascenso.api(activeRecId ? `/api/admin/submissions?recruiterId=${encodeURIComponent(activeRecId)}` : '/api/admin/submissions'),
+      ]);
+      recruitersList = (usersData.users || []).filter((u) => u.role === 'recruiter' || u.role === 'admin' || u.role === 'co_admin');
+
+      if (!activeRecId && recruitersList[0]) {
+        const firstRec = recruitersList.find((u) => u.role === 'recruiter') || recruitersList[0];
+        activeRecId = String(firstRec.id);
+        const filtered = await Ascenso.api(`/api/admin/submissions?recruiterId=${encodeURIComponent(activeRecId)}`);
+        allSubs = filtered.submissions || [];
+      } else {
+        allSubs = subData.submissions || [];
+      }
+
+      const sw = document.getElementById('recSwitcher');
+      sw.innerHTML = recruitersList
+        .filter((u) => u.role === 'recruiter' || String(u.id) === activeRecId)
+        .map((u) => `<option value="${u.id}" ${String(u.id) === activeRecId ? 'selected' : ''}>${Ascenso.escapeHtml(u.full_name)}</option>`)
+        .join('');
+
+      const activeRec = recruitersList.find((u) => String(u.id) === activeRecId);
+      const displayName = activeRec ? activeRec.full_name : (allSubs[0]?.recruiter_name || 'Recruiter');
+      const displayEmail = activeRec ? activeRec.email : (allSubs[0]?.recruiter_email || '');
+      document.title = `${displayName} — Submissions (EST) | ASCENSO AI`;
+      document.getElementById('recTitle').textContent = `${displayName} — Submissions`;
+      document.getElementById('recSubtitle').textContent = `${displayEmail ? displayEmail + ' • ' : ''}${allSubs.length} total submission(s) across EST dates`;
+      document.getElementById('recAvatar').textContent = (displayName || 'R').trim().charAt(0).toUpperCase();
+      document.getElementById('exportRecCsvBtn').href = `/api/recruiter/export/applications.csv?recruiterId=${encodeURIComponent(activeRecId)}`;
+
+      render();
+    }
+
+    document.getElementById('recSwitcher').addEventListener('change', async (e) => {
+      activeRecId = e.target.value;
+      selectedCand = 'All';
+      syncUrl();
+      await loadPage();
+    });
+    document.getElementById('refreshBtn').addEventListener('click', loadPage);
+    document.getElementById('dateFilter').addEventListener('change', render);
+    document.getElementById('statusFilter').addEventListener('change', render);
+    document.getElementById('searchInput').addEventListener('input', render);
+    document.getElementById('allDaysBtn').addEventListener('click', () => { document.getElementById('dateFilter').value = ''; render(); });
+    document.getElementById('todayEstBtn').addEventListener('click', () => { document.getElementById('dateFilter').value = Ascenso.getEstDateKey(); render(); });
+    document.getElementById('yestEstBtn').addEventListener('click', () => { document.getElementById('dateFilter').value = Ascenso.getEstOffsetDateKey(-1); render(); });
+    document.getElementById('viewDayBtn').addEventListener('click', () => { viewMode = 'day'; render(); });
+    document.getElementById('viewFlatBtn').addEventListener('click', () => { viewMode = 'flat'; render(); });
+
+    window.viewJd = function (id) {
+      const a = allSubs.find((x) => x.id === id);
+      if (!a) return;
+      openModal(`JD — ${a.job_title} (${a.current_company || ''})`, `<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.88rem;line-height:1.6;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:14px;">${Ascenso.escapeHtml(a.custom_jd || a.job_description || 'No JD provided.')}</pre>`);
+    };
+
+    window.viewResume = async function (id) {
+      try {
+        const data = await Ascenso.api(`/api/applications/${id}/preview`);
+        const dl = data.downloadUrl ? `<a class="btn btn-blue btn-sm" href="${Ascenso.escapeHtml(data.downloadUrl)}">Download Resume</a>` : '';
+        const viewer = data.canInlinePdf
+          ? `<iframe src="${Ascenso.escapeHtml(data.inlineUrl)}" style="width:100%;height:460px;border:1px solid var(--border);border-radius:10px;background:#fff;"></iframe>`
+          : data.canInlineImage
+            ? `<img src="${Ascenso.escapeHtml(data.inlineUrl)}" alt="Resume Preview" style="max-width:100%;border-radius:10px;border:1px solid var(--border);" />`
+            : `<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.84rem;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:14px;max-height:420px;overflow:auto;">${Ascenso.escapeHtml(data.textContent || 'No preview available.')}</pre>`;
+        openModal(`Resume — ${data.fileName || 'File'}`, `<div style="display:flex;justify-content:flex-end;margin-bottom:10px;">${dl}</div>${viewer}`);
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    };
+
+    window.updateStatus = async function (id, status) {
+      try {
+        await Ascenso.api(`/api/recruiter/applications/${id}/status`, { method: 'PATCH', body: { status } });
+        const hit = allSubs.find((x) => x.id === id);
+        if (hit) hit.status = status;
+        Ascenso.showToast(`Status updated to ${status}`, 'success');
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+        loadPage();
+      }
+    };
+
+    window.deleteSub = async function (id) {
+      if (!confirm('Delete this submission and its stored resume?')) return;
+      try {
+        await Ascenso.api(`/api/recruiter/applications/${id}`, { method: 'DELETE' });
+        allSubs = allSubs.filter((x) => x.id !== id);
+        Ascenso.showToast('Submission deleted.', 'success');
+        render();
+      } catch (err) {
+        Ascenso.showToast(err.message, 'error');
+      }
+    };
+
+    if (initialDate) document.getElementById('dateFilter').value = initialDate;
+    loadPage();
+  </script>
+</body>
+</html>
