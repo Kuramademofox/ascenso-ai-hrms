@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,500,0,0&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229v" />
+  <link rel="stylesheet" href="/styles.css?v=20261229w" />
   <script>
     try {
       const t = localStorage.getItem('ascenso_theme');
@@ -115,16 +115,13 @@
     </div>
 
     <div class="table-wrap">
-      <table>
+      <table style="min-width:680px;">
         <thead>
           <tr>
-            <th>Date &amp; Time (EST)</th>
+            <th>Date (EST)</th>
             <th>Candidate</th>
-            <th>Company</th>
-            <th>Position / Role</th>
+            <th>Role &amp; Company</th>
             <th>ATS</th>
-            <th>Location</th>
-            <th>JD</th>
             <th>Status</th>
             <th>Actions</th>
           </tr>
@@ -202,31 +199,31 @@
 
     function renderRow(a) {
       const est = Ascenso.formatEstDateTime(a.applied_at);
+      const loc = (a.current_location || a.job_location || '').trim();
+      const subLine = [a.current_company || '', loc].filter(Boolean).join(' • ');
       return `
         <tr>
           <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);">
             <strong>${Ascenso.escapeHtml(est.date)}</strong>
-            <div style="font-size:0.7rem;color:var(--text-muted);">${Ascenso.escapeHtml(est.time)}</div>
+            <div style="font-size:0.69rem;color:var(--text-muted);">${Ascenso.escapeHtml(est.time)}</div>
           </td>
-          <td>
-            <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
-            <div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}${a.phone && a.phone !== '—' ? ' &bull; ' + Ascenso.escapeHtml(a.phone) : ''}</div>
+          <td style="max-width:220px;">
+            <strong class="clamp-1">${Ascenso.escapeHtml(a.full_name)}</strong>
+            <div class="clamp-1" style="font-size:0.72rem;color:var(--text-muted);" title="${Ascenso.escapeHtml(a.email + (a.phone && a.phone !== '—' ? ' • ' + a.phone : ''))}">${Ascenso.escapeHtml(a.email)}</div>
           </td>
-          <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
-          <td>
-            <strong>${Ascenso.escapeHtml(a.job_title)}</strong>
-            <div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div>
+          <td style="max-width:300px;">
+            <strong class="clamp-2" title="${Ascenso.escapeHtml(a.job_title)}">${Ascenso.escapeHtml(a.job_title)}</strong>
+            <div class="clamp-1" style="font-size:0.72rem;color:var(--text-muted);" title="${Ascenso.escapeHtml(subLine)}">${Ascenso.escapeHtml(subLine || '—')}</div>
           </td>
-          <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
-          <td>${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
-          <td><button type="button" class="cand-icon-btn jd" onclick="viewJd(${a.id})" aria-label="View JD"><span class="material-symbols-rounded">description</span><span class="ico-label">JD</span></button></td>
-          <td>
+          <td style="white-space:nowrap;"><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
+          <td style="white-space:nowrap;">
             <select class="form-select" style="padding:4px 8px;font-size:0.76rem;width:auto;" onchange="updateStatus(${a.id}, this.value)">
               ${['Applied','Shortlisted','Interview','Offered','Rejected'].map((st) => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
             </select>
           </td>
-          <td>
+          <td style="white-space:nowrap;">
             <div class="cand-icon-strip">
+              <button type="button" class="cand-icon-btn jd" onclick="viewJd(${a.id})" aria-label="View JD"><span class="material-symbols-rounded">description</span><span class="ico-label">JD</span></button>
               <button type="button" class="cand-icon-btn folder" onclick="viewResume(${a.id})" aria-label="Resume"><span class="material-symbols-rounded">visibility</span><span class="ico-label">Resume</span></button>
               <button type="button" class="cand-icon-btn danger" onclick="deleteSub(${a.id})" aria-label="Delete"><span class="material-symbols-rounded">delete</span><span class="ico-label">Delete</span></button>
             </div>
@@ -280,7 +277,7 @@
 
       const body = document.getElementById('subsBody');
       if (!rows.length) {
-        body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:32px;">No submissions found for this filter.</td></tr>';
+        body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:32px;">No submissions found for this filter.</td></tr>';
         return;
       }
 
@@ -301,7 +298,7 @@
         const rolesToday = new Set(dayRows.map((x) => `${(x.current_company || '').trim().toLowerCase()}|${(x.job_title || '').trim().toLowerCase()}`)).size;
         return `
           <tr style="background:#eef2ff;">
-            <td colspan="9" style="padding:9px 14px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
+            <td colspan="6" style="padding:9px 14px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                 <strong style="color:#1e1b4b;font-size:0.84rem;">${Ascenso.escapeHtml(Ascenso.formatEstDayHeading(dayKey))} &mdash; ${dayRows.length} submission${dayRows.length === 1 ? '' : 's'}</strong>
                 <span style="font-size:0.73rem;color:#4338ca;font-weight:600;">${rolesToday} different position${rolesToday === 1 ? '' : 's'}</span>

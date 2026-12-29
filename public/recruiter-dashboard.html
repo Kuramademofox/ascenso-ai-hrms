@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,500,0,0&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229v" />
+  <link rel="stylesheet" href="/styles.css?v=20261229w" />
   <style>
     body { background: #f2f2f7; }
     .sidebar {
@@ -217,16 +217,13 @@
         </div>
 
         <div class="table-wrap">
-          <table>
+          <table style="min-width:680px;">
             <thead>
               <tr>
-                <th>Date &amp; Time (EST)</th>
-                <th>Company Name</th>
-                <th>Candidate Name</th>
-                <th>Role</th>
-                <th>ATS Score</th>
-                <th>Loc</th>
-                <th>JD</th>
+                <th>Date (EST)</th>
+                <th>Candidate</th>
+                <th>Role &amp; Company</th>
+                <th>ATS</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -897,7 +894,7 @@
       if (countEl) countEl.textContent = `${rows.length} candidate${rows.length === 1 ? '' : 's'}${df ? ' on ' + df + ' (EST)' : ''}`;
 
       if (!pageRows.length) {
-        document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:32px;">No matching recruiter-added applicants found. Click <strong>+ Add Applicant</strong> above to add one.</td></tr>`;
+        document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:32px;">No matching recruiter-added applicants found. Click <strong>+ Add Applicant</strong> above to add one.</td></tr>`;
         document.getElementById('recPagination').innerHTML = '';
         return;
       }
@@ -914,31 +911,36 @@
         const dayTotalAll = rows.filter((x) => (Ascenso.getEstDateKey(x.applied_at) || 'unknown') === dayKey).length;
         return `
           <tr style="background:#eef2ff;">
-            <td colspan="9" style="padding:8px 14px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
+            <td colspan="6" style="padding:8px 14px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
               <strong style="color:#1e1b4b;font-size:0.82rem;">${Ascenso.escapeHtml(Ascenso.formatEstDayHeading(dayKey))} &mdash; ${dayTotalAll} submitted</strong>
             </td>
           </tr>
           ${dayRows.map((a) => {
             const est = Ascenso.formatEstDateTime(a.applied_at);
+            const loc = (a.current_location || a.job_location || '').trim();
+            const subLine = [a.current_company || '', loc].filter(Boolean).join(' • ');
             return `
               <tr>
                 <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);">
                   <strong>${Ascenso.escapeHtml(est.date)}</strong>
-                  <div style="font-size:0.7rem;color:var(--text-muted);">${Ascenso.escapeHtml(est.time)}</div>
+                  <div style="font-size:0.69rem;color:var(--text-muted);">${Ascenso.escapeHtml(est.time)}</div>
                 </td>
-                <td><strong>${Ascenso.escapeHtml(a.current_company || '—')}</strong></td>
-                <td>
-                  <strong>${Ascenso.escapeHtml(a.full_name)}</strong>
-                  <div style="font-size:0.74rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.email)}${a.phone && a.phone !== '—' ? ' &bull; ' + Ascenso.escapeHtml(a.phone) : ''}</div>
-                  <span class="badge ${a.candidate_registered ? 'badge-green' : 'badge-amber'}" style="margin-top:4px;font-size:0.62rem;">${a.candidate_registered ? 'Synced to Candidate Portal' : 'Auto-links on Signup'}</span>
+                <td style="max-width:220px;">
+                  <div style="display:flex;align-items:center;gap:2px;">
+                    <strong class="clamp-1">${Ascenso.escapeHtml(a.full_name)}</strong>
+                    <span class="material-symbols-rounded sync-dot-icon ${a.candidate_registered ? 'synced' : 'pending'}" title="${a.candidate_registered ? 'Synced to Candidate Portal' : 'Auto-links on Signup'}">${a.candidate_registered ? 'check_circle' : 'schedule'}</span>
+                  </div>
+                  <div class="clamp-1" style="font-size:0.72rem;color:var(--text-muted);" title="${Ascenso.escapeHtml(a.email + (a.phone && a.phone !== '—' ? ' • ' + a.phone : ''))}">${Ascenso.escapeHtml(a.email)}</div>
                 </td>
-                <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
-                <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
-                <td style="font-size:0.82rem;">${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
-                <td><button type="button" class="cand-icon-btn jd" onclick="viewRecruiterJd(${a.id})" aria-label="View JD"><span class="material-symbols-rounded">description</span><span class="ico-label">JD</span></button></td>
-                <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
-                <td>
+                <td style="max-width:280px;">
+                  <strong class="clamp-2" title="${Ascenso.escapeHtml(a.job_title)}">${Ascenso.escapeHtml(a.job_title)}</strong>
+                  <div class="clamp-1" style="font-size:0.72rem;color:var(--text-muted);" title="${Ascenso.escapeHtml(subLine)}">${Ascenso.escapeHtml(subLine || '—')}</div>
+                </td>
+                <td style="white-space:nowrap;"><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
+                <td style="white-space:nowrap;"><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
+                <td style="white-space:nowrap;">
                   <div class="cand-icon-strip">
+                    <button type="button" class="cand-icon-btn jd" onclick="viewRecruiterJd(${a.id})" aria-label="View JD"><span class="material-symbols-rounded">description</span><span class="ico-label">JD</span></button>
                     <button type="button" class="cand-icon-btn folder" onclick="viewApplicantResume(${a.id})" aria-label="View Resume"><span class="material-symbols-rounded">visibility</span><span class="ico-label">Resume</span></button>
                     <button type="button" class="cand-icon-btn sched" onclick="openScheduleModal(${a.id}, '${Ascenso.escapeHtml(a.full_name).replace(/'/g, '')}')" aria-label="Schedule Interview"><span class="material-symbols-rounded">event</span><span class="ico-label">Schedule</span></button>
                     <button type="button" class="cand-icon-btn danger" onclick="deleteApplication(${a.id})" aria-label="Delete"><span class="material-symbols-rounded">delete</span><span class="ico-label">Delete</span></button>

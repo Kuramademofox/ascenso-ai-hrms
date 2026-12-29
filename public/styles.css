@@ -740,6 +740,27 @@ html[data-theme="mila"] .drawer-shell .side-btn.active {
   color: #cbd5e1;
   font-weight: 400;
 }
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.32;
+}
+.clamp-1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sync-dot-icon {
+  font-size: 15px !important;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.sync-dot-icon.synced { color: #16a34a; }
+.sync-dot-icon.pending { color: #d97706; }
+
 /* ---------- Shared Animated Expanding Icon-Pills (Hybrid Dashboard Actions) ---------- */
 .cand-icon-strip {
   display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap;
