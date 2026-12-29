@@ -662,7 +662,24 @@ html[data-theme="mila"] .drawer-shell .sidebar-brand {
   border: 1px solid #f0e4ea;
   box-shadow: none;
 }
-.drawer-shell .sidebar-brand strong { color: #b82c6f !important; }
+.drawer-shell .sidebar-brand-text {
+  display: flex; flex-direction: column; line-height: 1.12; min-width: 0;
+}
+.drawer-shell .sidebar-brand-text strong {
+  font-size: 0.9rem; font-weight: 800; letter-spacing: 0.01em;
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 52%, #ec4899 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent !important;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.drawer-shell .sidebar-brand-text small {
+  font-size: 0.66rem; font-weight: 600; color: #64748b;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html[data-theme="mila"] .drawer-shell .sidebar-brand-text strong {
+  background: none; color: #b82c6f !important; -webkit-text-fill-color: #b82c6f;
+}
+.drawer-shell .sidebar-brand strong { color: #4f46e5; }
+html[data-theme="mila"] .drawer-shell .sidebar-brand strong { color: #b82c6f !important; }
 .drawer-shell .side-group-label { color: var(--sidebar-muted) !important; }
 .drawer-shell .sidebar-user { color: var(--sidebar-fg) !important; }
 .drawer-shell .sidebar-user span { color: var(--sidebar-user-sub) !important; }

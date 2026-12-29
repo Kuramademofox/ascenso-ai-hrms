@@ -67,16 +67,24 @@
       height: 82px;
       display: flex; align-items: center; justify-content: space-between; gap: 20px;
     }
-    .stamp-logo {
-      display: inline-flex; flex-direction: column; line-height: 0.95;
-      background: var(--ink); color: #fff; padding: 7px 10px;
-      font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 800; font-size: 0.78rem;
-      letter-spacing: 0.06em; text-transform: uppercase;
-      transform: rotate(-2.5deg);
-      box-shadow: 2px 3px 0 var(--coral);
-      flex-shrink: 0;
+    .brand {
+      display: inline-flex; align-items: center; gap: 11px; flex-shrink: 0;
     }
-    .stamp-logo span:last-child { color: #fde68a; font-size: 0.68rem; transform: rotate(2deg); display: inline-block; }
+    .brand-mark {
+      width: 40px; height: 40px; border-radius: 11px;
+      background: linear-gradient(135deg, #eef2ff, #fce7f3);
+      border: 1.5px solid rgba(124, 58, 237, 0.25);
+      display: grid; place-items: center;
+      box-shadow: 0 4px 12px rgba(79, 70, 229, 0.12);
+    }
+    .brand-text { display: flex; flex-direction: column; line-height: 1.12; }
+    .brand-name {
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      font-size: 0.96rem; font-weight: 800; letter-spacing: 0.01em;
+      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 52%, #ec4899 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .brand-sub { font-size: 0.7rem; font-weight: 600; color: #7c3aed; }
 
     .nav-links { display: flex; align-items: center; gap: 28px; font-size: 0.92rem; font-weight: 500; }
     .nav-links a { color: var(--ink); transition: color 0.16s ease; white-space: nowrap; }
@@ -322,8 +330,15 @@
     .ed-foot-grid {
       display: grid; grid-template-columns: 1.4fr 1fr 1.2fr; gap: 36px; margin-bottom: 36px;
     }
+    .ed-foot-brand {
+      display: inline-flex; align-items: center; gap: 11px; margin-bottom: 12px;
+    }
+    .ed-foot-brand .brand-mark {
+      background: #ffffff; border-color: rgba(255,255,255,0.2); box-shadow: none;
+    }
     .ed-foot-title {
-      font-family: 'Caveat', cursive; font-size: 2rem; color: var(--coral); line-height: 1; margin-bottom: 8px;
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-weight: 800;
+      font-size: 1.05rem; letter-spacing: 0.02em; color: #ffffff; line-height: 1.1;
     }
     .ed-footer h4 { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.09em; color: #a8a29e; margin-bottom: 12px; }
     .ed-footer ul { list-style: none; display: grid; gap: 8px; font-size: 0.88rem; }
@@ -352,9 +367,12 @@
 <body>
   <header class="top-nav">
     <div class="wrap nav-row">
-      <a href="/" class="stamp-logo" aria-label="ASCENSO AI">
-        <span>ASCENSO</span>
-        <span>TALENT &amp; HR</span>
+      <a href="/" class="brand" aria-label="ASCENSO AI">
+        <span class="brand-mark" id="headerLogo"></span>
+        <span class="brand-text">
+          <span class="brand-name">ASCENSO AI</span>
+          <span class="brand-sub">HRMS &amp; Talent Portal</span>
+        </span>
       </a>
       <nav class="nav-links">
         <a href="/candidate-login.html">Candidates</a>
@@ -407,10 +425,10 @@
 
       <!-- Center Headline -->
       <div class="hero-center">
-        <div class="hero-kicker">Ascenso AI Pvt Limited &middot; Hyderabad</div>
+        <div class="hero-kicker">ASCENSO AI PVT LIMITED &middot; Hyderabad</div>
         <h1 class="hero-display">
           Breathe out.<br />
-          <span class="hero-script">ascenso</span> YOU<br />
+          <span class="hero-script">ASCENSO AI</span><br />
           hire smarter
         </h1>
         <p class="hero-copy">
@@ -458,7 +476,7 @@
       <a href="/recruiter-login.html" class="poster-card poster-cobalt">
         <div class="poster-tag">02 / Recruiters</div>
         <div>
-          <div class="poster-title-bold">ASCENSO<br />HIRING<br />DESK</div>
+          <div class="poster-title-bold">ASCENSO AI<br />HIRING<br />DESK</div>
           <p class="poster-desc">Private assigned-candidate pipelines, OCR ATS scoring, IST shift check-in, and leave requests.</p>
         </div>
         <span class="poster-link">Recruiter login &rarr;</span>
@@ -570,7 +588,13 @@
     <div class="wrap">
       <div class="ed-foot-grid">
         <div>
-          <div class="ed-foot-title">ascenso ai</div>
+          <div class="ed-foot-brand">
+            <span class="brand-mark" id="footerLogo"></span>
+            <div>
+              <div class="ed-foot-title">ASCENSO AI</div>
+              <div style="font-size:0.72rem;color:#a8a29e;font-weight:600;">PVT LIMITED</div>
+            </div>
+          </div>
           <p style="font-size:0.88rem;color:#d6d3d1;max-width:340px;">Elevate, Empower, Evolve. Human-first recruitment, honest ATS scoring, and calm workforce operations.</p>
         </div>
         <div>
@@ -601,6 +625,8 @@
 
   <script src="/app.js?v=20261229i"></script>
   <script>
+    document.getElementById('headerLogo').innerHTML = Ascenso.LOGO_SVG;
+    document.getElementById('footerLogo').innerHTML = Ascenso.LOGO_SVG;
     let allJobs = [];
 
     async function loadLandingData() {
