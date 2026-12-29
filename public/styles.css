@@ -358,40 +358,43 @@ button, input, select, textarea { font-family: inherit; }
 
 /* ---------- Tables ---------- */
 .table-wrap {
-  width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; background: var(--bg-card);
-  border: 1px solid var(--border); border-radius: var(--radius-md);
+  width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  background: linear-gradient(180deg, #faf7f0 0%, #f1f0ec 100%);
+  border: 1px solid rgba(15, 23, 42, 0.08); border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
 }
 table { width: 100%; border-collapse: collapse; min-width: 720px; }
 th, td {
   text-align: left; padding: 12px 16px;
-  border-bottom: 1px solid var(--border); font-size: 0.84rem;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08); font-size: 0.84rem;
 }
 th {
   font-size: 0.68rem; font-weight: 700; letter-spacing: 0.07em;
   text-transform: uppercase; color: var(--text-secondary);
-  background: var(--table-head);
+  background: #eae7e0;
 }
 tr:last-child td { border-bottom: none; }
-tbody tr:hover { background: var(--bg-hover); }
+tbody tr:hover { background: rgba(255, 255, 255, 0.52); }
 
-/* ---------- Editorial Cards & KPIs ---------- */
+/* ---------- Warm Cream & Light Grey Cards & KPIs ---------- */
 .card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
+  background: linear-gradient(155deg, #fbf8f1 0%, #f0efeb 100%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
   border-radius: var(--radius-md); padding: 22px 24px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
 }
 
 .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px; }
 .kpi-card {
   position: relative;
-  background: var(--bg-card); border: 1px solid var(--border);
+  background: #f8f5ee;
+  border: 1px solid rgba(255, 255, 255, 0.78);
   border-radius: var(--radius-md); padding: 18px 20px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.07);
   transition: border-color 0.14s ease, transform 0.14s ease;
 }
-.kpi-card:hover { border-color: var(--text-primary); }
+.kpi-card:nth-child(even) { background: #efeeea; }
+.kpi-card:hover { transform: translateY(-2px); border-color: var(--indigo-600); }
 .kpi-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 8px; }
 .kpi-val {
   font-family: 'Plus Jakarta Sans', sans-serif; font-size: 1.95rem;
@@ -707,8 +710,8 @@ html[data-theme="mila"] .drawer-shell .side-btn.active {
   box-shadow: 0 6px 18px rgba(184, 44, 111, 0.24) !important;
 }
 .drawer-shell .drawer-topbar {
-  background: var(--bg-topbar) !important;
-  border-bottom: 1px solid var(--border) !important;
+  background: rgba(247, 245, 239, 0.86) !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
 }
 .drawer-shell .menu-toggle-btn {
   background: var(--bg-card) !important;
