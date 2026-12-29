@@ -694,8 +694,12 @@
             <datalist id="openRoleOptions"></datalist>
           </div>
           <div class="form-group">
-            <label class="form-label" for="jdText">Job Description</label>
-            <textarea id="jdText" class="form-textarea" placeholder="Paste JD here..."></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <label class="form-label" for="jdText" style="margin:0;">Job Description</label>
+              <button type="button" id="autoGenJdBtn" style="background:none;border:none;color:var(--berry);font-size:0.74rem;font-weight:700;cursor:pointer;text-decoration:underline;padding:0;">Auto-fill JD from role</button>
+            </div>
+            <textarea id="jdText" class="form-textarea" placeholder="Paste JD here — Target Role, Company, Location &amp; Experience auto-detect..."></textarea>
+            <div id="landingJdHint" style="display:none;margin-top:6px;font-size:0.76rem;font-weight:700;color:#059669;"></div>
           </div>
           <button type="submit" class="pill-btn pill-berry" style="width:100%;">Analyze Resume</button>
         </form>
@@ -842,14 +846,58 @@
       }
     }
 
-    function autoFillLandingJd() {
+    let landingJdManual = false;
+    function autoFillLandingJd(force = false) {
       const val = document.getElementById('roleInput').value.trim();
-      if (!val) return;
+      if (!val || (landingJdManual && !force)) return;
       const exact = allJobs.find((j) => j.title.toLowerCase() === val.toLowerCase());
       document.getElementById('jdText').value = exact ? exact.description : Ascenso.generateJdForRole(val);
+      const hint = document.getElementById('landingJdHint');
+      if (hint) {
+        hint.textContent = exact ? `Loaded open role JD for "${exact.title}"` : `Auto-generated template JD for "${val}"`;
+        hint.style.display = 'block';
+      }
     }
-    document.getElementById('roleInput').addEventListener('change', autoFillLandingJd);
-    document.getElementById('roleInput').addEventListener('blur', autoFillLandingJd);
+    function applyLandingParsedJd() {
+      const raw = document.getElementById('jdText').value.trim();
+      const hint = document.getElementById('landingJdHint');
+      if (!raw) {
+        landingJdManual = false;
+        if (hint) hint.style.display = 'none';
+        return;
+      }
+      landingJdManual = true;
+      const parsed = Ascenso.parseJdDetails(raw);
+      const parts = [];
+      if (parsed.role) {
+        document.getElementById('roleInput').value = parsed.role;
+        parts.push(`Role: ${parsed.role}`);
+      }
+      if (parsed.company) parts.push(`Company: ${parsed.company}`);
+      if (parsed.location) parts.push(`Loc: ${parsed.location}`);
+      if (parsed.experienceYears !== null) parts.push(`Exp: ${parsed.experienceYears} yrs`);
+      if (hint) {
+        if (parts.length) {
+          hint.textContent = `Auto-detected from JD → ${parts.join(' • ')}`;
+          hint.style.display = 'block';
+        } else {
+          hint.style.display = 'none';
+        }
+      }
+    }
+    document.getElementById('roleInput').addEventListener('change', () => autoFillLandingJd(false));
+    document.getElementById('roleInput').addEventListener('blur', () => autoFillLandingJd(false));
+    document.getElementById('autoGenJdBtn')?.addEventListener('click', () => {
+      const val = document.getElementById('roleInput').value.trim();
+      if (!val) { Ascenso.showToast('Enter a Target Role first to auto-fill its JD.', 'info'); document.getElementById('roleInput').focus(); return; }
+      autoFillLandingJd(true);
+    });
+    document.getElementById('jdText').addEventListener('paste', () => setTimeout(applyLandingParsedJd, 20));
+    document.getElementById('jdText').addEventListener('input', () => {
+      const v = document.getElementById('jdText').value.trim();
+      if (!v) { landingJdManual = false; const h = document.getElementById('landingJdHint'); if (h) h.style.display = 'none'; }
+      else if (v.length > 25) applyLandingParsedJd();
+    });
 
     let uploadedAtsFile = null;
     document.getElementById('resumeFile').addEventListener('change', async (e) => {

@@ -829,8 +829,9 @@
 
                 ${!isLockedRole ? `
                 <div class="st-field">
-                  <label class="st-label">Job Description (Optional — sharpens questions)</label>
-                  <textarea id="lobJd" class="st-textarea" placeholder="Paste JD here...">${esc(S.form.jdText)}</textarea>
+                  <label class="st-label">Job Description (Optional — paste to auto-fill Role &amp; Company)</label>
+                  <textarea id="lobJd" class="st-textarea" placeholder="Paste JD here (Role &amp; Company auto-fill automatically)...">${esc(S.form.jdText)}</textarea>
+                  <div id="lobJdHint" style="display:none;margin-top:5px;font-size:0.74rem;font-weight:700;color:#059669;"></div>
                 </div>` : ''}
 
                 <div class="st-field">
@@ -883,6 +884,28 @@
             if (rd) S.form.roundType = rd.value;
             if (jd) S.form.jdText = jd.value.trim();
           };
+          const lobJdEl = document.getElementById('lobJd');
+          const lobHintEl = document.getElementById('lobJdHint');
+          if (lobJdEl) {
+            const applyLobParsedJd = () => {
+              const raw = lobJdEl.value.trim();
+              if (!raw) { if (lobHintEl) lobHintEl.style.display = 'none'; return; }
+              if (!Ascenso.parseJdDetails) return;
+              const p = Ascenso.parseJdDetails(raw);
+              const hits = [];
+              if (p.role) { const el = document.getElementById('lobRole'); if (el) el.value = p.role; hits.push(`Role: ${p.role}`); }
+              if (p.company) { const el = document.getElementById('lobCompany'); if (el) el.value = p.company; hits.push(`Company: ${p.company}`); }
+              if (lobHintEl) {
+                if (hits.length) { lobHintEl.textContent = `Auto-filled from JD → ${hits.join(' • ')}`; lobHintEl.style.display = 'block'; }
+                else lobHintEl.style.display = 'none';
+              }
+            };
+            lobJdEl.addEventListener('paste', () => setTimeout(applyLobParsedJd, 20));
+            lobJdEl.addEventListener('input', () => {
+              if (lobJdEl.value.trim().length > 25) applyLobParsedJd();
+              else if (!lobJdEl.value.trim() && lobHintEl) lobHintEl.style.display = 'none';
+            });
+          }
           document.getElementById('joinLiveBtn').addEventListener('click', () => {
             syncForm();
             if (!S.form.role) { Ascenso.showToast('Please enter a Target Role first.', 'error'); return; }

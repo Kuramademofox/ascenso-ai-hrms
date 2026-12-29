@@ -258,8 +258,12 @@
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label" for="aiJdText">Job Description (JD)</label>
-              <textarea id="aiJdText" class="form-textarea" style="min-height:76px;" placeholder="Paste JD so the AI interviewer asks relevant technical follow-up questions..."></textarea>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <label class="form-label" for="aiJdText" style="margin:0;">Job Description (JD) — paste to auto-fill Role &amp; Company</label>
+                <button type="button" id="aiAutoGenJdBtn" style="background:none;border:none;color:var(--blue-600,#2563eb);font-size:0.74rem;font-weight:700;cursor:pointer;text-decoration:underline;padding:0;">Auto-fill JD from role</button>
+              </div>
+              <textarea id="aiJdText" class="form-textarea" style="min-height:76px;" placeholder="Paste JD here (Role &amp; Company auto-fill automatically)..."></textarea>
+              <div id="aiJdHint" class="form-hint" style="color:#059669;font-weight:700;display:none;"></div>
             </div>
             <div id="aiAssignErr" class="alert alert-error"></div>
             <button type="submit" class="btn btn-blue" id="aiAssignSubmitBtn">Assign Live AI Interview &rarr;</button>
@@ -286,10 +290,12 @@
         const picker = container.querySelector('#aiPickRef');
         picker.dataset.appId = '';
         picker.dataset.candId = '';
-        picker.addEventListener('change', () => {
+        picker.addEventListener('change', async () => {
           const val = picker.value;
           picker.dataset.appId = '';
           picker.dataset.candId = '';
+          const jdBox = container.querySelector('#aiJdText');
+          const jdHint = container.querySelector('#aiJdHint');
           if (!val) return;
           if (val.startsWith('app:')) {
             const a = (opts.getApplications() || []).find((x) => x.id === Number(val.slice(4)));
@@ -300,7 +306,19 @@
             container.querySelector('#aiCandEmail').value = a.email || '';
             container.querySelector('#aiRole').value = a.job_title || a.custom_role || '';
             container.querySelector('#aiCompany').value = a.current_company || '';
-            container.querySelector('#aiJdText').value = a.custom_jd || a.job_description || '';
+            jdBox.value = a.custom_jd || a.job_description || '';
+            if (!jdBox.value.trim()) {
+              jdBox.placeholder = 'Loading saved JD...';
+              try {
+                const res = await window.Ascenso.api(`/api/applications/${a.id}/jd`);
+                const loadedJd = res.jd || res.custom_jd || res.job_description || '';
+                if (loadedJd) {
+                  jdBox.value = loadedJd;
+                  if (jdHint) { jdHint.textContent = 'Loaded saved JD from application.'; jdHint.style.display = 'block'; }
+                }
+              } catch {}
+              jdBox.placeholder = 'Paste JD here (Role & Company auto-fill automatically)...';
+            }
           } else if (val.startsWith('cand:')) {
             const c = (opts.getAssignedCandidates() || []).find((x) => x.id === Number(val.slice(5)));
             if (!c) return;
@@ -308,8 +326,36 @@
             container.querySelector('#aiCandName').value = c.full_name || '';
             container.querySelector('#aiCandEmail').value = c.email || '';
             container.querySelector('#aiRole').value = String(c.job_titles || '').split(',')[0].trim();
-            container.querySelector('#aiJdText').value = c.professional_experience || '';
+            jdBox.value = c.professional_experience || '';
           }
+        });
+
+        const aiJdEl = container.querySelector('#aiJdText');
+        const aiHintEl = container.querySelector('#aiJdHint');
+        const applyAiParsedJd = () => {
+          const raw = aiJdEl.value.trim();
+          if (!raw) { if (aiHintEl) aiHintEl.style.display = 'none'; return; }
+          if (!window.Ascenso?.parseJdDetails) return;
+          const p = window.Ascenso.parseJdDetails(raw);
+          const hits = [];
+          if (p.role) { container.querySelector('#aiRole').value = p.role; hits.push(`Role: ${p.role}`); }
+          if (p.company) { container.querySelector('#aiCompany').value = p.company; hits.push(`Company: ${p.company}`); }
+          if (p.location) hits.push(`Loc: ${p.location}`);
+          if (aiHintEl) {
+            if (hits.length) { aiHintEl.textContent = `Auto-filled from JD → ${hits.join(' • ')}`; aiHintEl.style.display = 'block'; }
+            else aiHintEl.style.display = 'none';
+          }
+        };
+        aiJdEl?.addEventListener('paste', () => setTimeout(applyAiParsedJd, 20));
+        aiJdEl?.addEventListener('input', () => {
+          if (aiJdEl.value.trim().length > 25) applyAiParsedJd();
+          else if (!aiJdEl.value.trim() && aiHintEl) aiHintEl.style.display = 'none';
+        });
+        container.querySelector('#aiAutoGenJdBtn')?.addEventListener('click', () => {
+          const role = container.querySelector('#aiRole').value.trim();
+          if (!role) { window.Ascenso.showToast('Enter a Target Role first.', 'info'); container.querySelector('#aiRole').focus(); return; }
+          aiJdEl.value = window.Ascenso.generateJdForRole(role);
+          if (aiHintEl) { aiHintEl.textContent = `Auto-generated template JD for "${role}"`; aiHintEl.style.display = 'block'; }
         });
 
         container.querySelector('#aiAssignForm').addEventListener('submit', async (e) => {

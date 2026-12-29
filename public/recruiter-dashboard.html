@@ -353,7 +353,7 @@
   </div>
 
   <script src="/app.js?v=20261229u"></script>
-  <script src="/mock-interview.js?v=20261229aa"></script>
+  <script src="/mock-interview.js?v=20261229ab"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     Ascenso.initSlidingMenu('ascenso_rec_drawer');
@@ -1104,10 +1104,17 @@
     document.getElementById('appTodayEstBtn').addEventListener('click', () => { document.getElementById('appDateFilter').value = Ascenso.getEstDateKey(); recPage = 1; renderAppsTable(); });
     document.getElementById('appYestEstBtn').addEventListener('click', () => { document.getElementById('appDateFilter').value = Ascenso.getEstOffsetDateKey(-1); recPage = 1; renderAppsTable(); });
 
-    window.viewRecruiterJd = function (appId) {
+    window.viewRecruiterJd = async function (appId) {
       const a = allApps.find((x) => x.id === appId);
       if (!a) return;
-      const jdBody = a.custom_jd || a.job_description || 'No JD provided.';
+      let jdBody = a.custom_jd || a.job_description || '';
+      if (!jdBody) {
+        try {
+          const res = await Ascenso.api(`/api/applications/${appId}/jd`);
+          jdBody = res.custom_jd || res.jd || res.job_description || '';
+        } catch {}
+      }
+      if (!jdBody) jdBody = 'No JD provided.';
       openModal(`JD — ${a.job_title} (${a.current_company || ''})`, `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
           <span class="badge badge-blue">${Ascenso.escapeHtml(a.job_code)}</span>

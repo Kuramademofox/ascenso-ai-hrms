@@ -716,7 +716,7 @@
   </div>
 
   <script src="/app.js?v=20261229u"></script>
-  <script src="/mock-interview.js?v=20261229aa"></script>
+  <script src="/mock-interview.js?v=20261229ab"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     Ascenso.initSlidingMenu('ascenso_admin_drawer');
@@ -2123,6 +2123,14 @@
     document.getElementById('newJobBtn').addEventListener('click', () => {
       openModal('Post New Open Role', `
         <form id="newJobForm">
+          <div class="form-group">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <label class="form-label" for="njDesc" style="margin:0;">Job Description &amp; Skills * (paste to auto-fill Title, Location &amp; Experience)</label>
+              <button type="button" id="njAutoGenJdBtn" style="background:none;border:none;color:var(--blue-600,#2563eb);font-size:0.74rem;font-weight:700;cursor:pointer;text-decoration:underline;padding:0;">Auto-fill JD from title</button>
+            </div>
+            <textarea id="njDesc" class="form-textarea" style="min-height:96px;" required placeholder="Paste full JD here — Job Title, Location &amp; Experience auto-fill automatically..."></textarea>
+            <div id="njJdHint" class="form-hint" style="color:#059669;font-weight:700;display:none;"></div>
+          </div>
           <div class="form-group"><label class="form-label" for="njTitle">Job Title *</label><input id="njTitle" class="form-input" required placeholder="e.g., Full-Stack Engineer" /></div>
           <div class="form-row">
             <div class="form-group"><label class="form-label" for="njDept">Department *</label><input id="njDept" class="form-input" required placeholder="Engineering" /></div>
@@ -2132,10 +2140,59 @@
             <div class="form-group"><label class="form-label" for="njExp">Experience *</label><input id="njExp" class="form-input" required value="3+ Years" /></div>
             <div class="form-group"><label class="form-label" for="njComp">Compensation</label><input id="njComp" class="form-input" value="Undisclosed" /></div>
           </div>
-          <div class="form-group"><label class="form-label" for="njDesc">Job Description &amp; Skills *</label><textarea id="njDesc" class="form-textarea" required placeholder="Key stack, skills, and summary..."></textarea></div>
           <button type="submit" class="btn btn-orange btn-block">Publish Job Posting</button>
         </form>
       `);
+      const njDescEl = document.getElementById('njDesc');
+      const njTitleEl = document.getElementById('njTitle');
+      const njLocEl = document.getElementById('njLoc');
+      const njExpEl = document.getElementById('njExp');
+      const njHintEl = document.getElementById('njJdHint');
+      let njJdManual = false;
+      const applyNjParsedJd = () => {
+        const raw = njDescEl.value.trim();
+        if (!raw) { njJdManual = false; njHintEl.style.display = 'none'; return; }
+        njJdManual = true;
+        const p = Ascenso.parseJdDetails(raw);
+        const hits = [];
+        if (p.role) { njTitleEl.value = p.role; hits.push(`Title: ${p.role}`); }
+        if (p.location) {
+          njLocEl.value = p.location + (p.workMode && !p.location.toLowerCase().includes(p.workMode.toLowerCase()) ? ` (${p.workMode})` : '');
+          hits.push(`Loc: ${njLocEl.value}`);
+        } else if (p.workMode) {
+          njLocEl.value = p.workMode;
+          hits.push(`Loc: ${p.workMode}`);
+        }
+        if (p.experienceYears !== null) {
+          njExpEl.value = `${p.experienceYears}+ Years`;
+          hits.push(`Exp: ${njExpEl.value}`);
+        }
+        if (hits.length) {
+          njHintEl.textContent = `Auto-filled from JD → ${hits.join(' • ')}`;
+          njHintEl.style.display = 'block';
+        } else {
+          njHintEl.style.display = 'none';
+        }
+      };
+      njDescEl.addEventListener('paste', () => setTimeout(applyNjParsedJd, 20));
+      njDescEl.addEventListener('input', () => {
+        if (njDescEl.value.trim().length > 25) applyNjParsedJd();
+        else if (!njDescEl.value.trim()) { njJdManual = false; njHintEl.style.display = 'none'; }
+      });
+      njTitleEl.addEventListener('blur', () => {
+        const t = njTitleEl.value.trim();
+        if (!t || njJdManual || njDescEl.value.trim()) return;
+        njDescEl.value = Ascenso.generateJdForRole(t);
+        njHintEl.textContent = `Auto-generated template JD for "${t}"`;
+        njHintEl.style.display = 'block';
+      });
+      document.getElementById('njAutoGenJdBtn').addEventListener('click', () => {
+        const t = njTitleEl.value.trim();
+        if (!t) { Ascenso.showToast('Enter a Job Title first.', 'info'); njTitleEl.focus(); return; }
+        njDescEl.value = Ascenso.generateJdForRole(t);
+        njHintEl.textContent = `Auto-generated template JD for "${t}"`;
+        njHintEl.style.display = 'block';
+      });
       document.getElementById('newJobForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
