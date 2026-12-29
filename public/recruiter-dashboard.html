@@ -131,7 +131,6 @@
         <div class="page-head">
           <div>
             <h1>Recruitment Overview</h1>
-            <p>Your assigned candidates and hiring pipeline summary (IST) for ASCENSO AI PVT LIMITED.</p>
           </div>
           <a href="/api/recruiter/export/applications.csv" class="btn btn-outline-dark btn-sm">Export Applications CSV</a>
         </div>
@@ -162,7 +161,6 @@
         <div class="page-head">
           <div>
             <h1>Assigned Candidates</h1>
-            <p>Candidates assigned to you by Admin. <strong>Read-only:</strong> only Admin can edit candidate details or reassign candidates.</p>
           </div>
           <span class="badge badge-blue" style="padding:7px 12px;font-size:0.74rem;">Read-Only Access</span>
         </div>
@@ -180,7 +178,6 @@
         <div class="page-head">
           <div>
             <h1>Candidate Applications</h1>
-            <p>Showing <strong>only recruiter-added candidates</strong>. Add candidates directly with resume OCR &amp; automatic ATS scoring.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-orange btn-sm" id="addCandidateBtn">+ Add Applicant</button>
@@ -234,8 +231,8 @@
       <section class="tab-view" id="view-hrms">
         <div class="page-head">
           <div>
-            <h1>My HRMS &mdash; Attendance, Shifts &amp; Breaks</h1>
-            <p id="hrmsIstSubtitle">Track your daily attendance, submissions count, breaks &amp; leaves synced in IST.</p>
+            <h1>My HRMS</h1>
+            <p id="hrmsIstSubtitle" style="display:none;"></p>
           </div>
           <button type="button" class="btn btn-outline-dark btn-sm" id="refreshHrmsBtn">Refresh HRMS</button>
         </div>
@@ -249,7 +246,6 @@
         <div class="page-head">
           <div>
             <h1>Interview Studio</h1>
-            <p>Launch live practice interviews tailored to your candidate's role and JD, and review saved scorecards.</p>
           </div>
         </div>
         <div id="recMockInterviewRoot"></div>
@@ -260,7 +256,7 @@
         <div class="page-head">
           <div>
             <h1>Attendance Log (IST)</h1>
-            <p id="istSubtitle">Employee check-in and check-out logs synced to Asia/Kolkata (IST).</p>
+            <p id="istSubtitle" style="display:none;"></p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-orange btn-sm" id="clockInBtn">+ Record Check-In (IST)</button>
@@ -287,7 +283,6 @@
         <div class="page-head">
           <div>
             <h1>ATS Bulk Analyzer</h1>
-            <p>Compare candidates ranked by server-side ATS compatibility score for any open role.</p>
           </div>
           <select id="bulkJobSelect" class="form-select" style="width:auto;min-width:260px;"></select>
         </div>
@@ -346,7 +341,7 @@
   </div>
 
   <script src="/app.js?v=20261229q"></script>
-  <script src="/mock-interview.js?v=20261229h"></script>
+  <script src="/mock-interview.js?v=20261229r"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     Ascenso.initSlidingMenu('ascenso_rec_drawer');
@@ -706,7 +701,8 @@
           `;
           return;
         }
-        document.getElementById('hrmsIstSubtitle').textContent = `Live IST Time: ${data.istNow} (${data.today}) — Login, Breaks & Logout recorded to database.`;
+        const hrmsSub = document.getElementById('hrmsIstSubtitle');
+        if (hrmsSub) hrmsSub.textContent = '';
 
         const sh = data.activeShift;
         const brk = data.activeBreak;
@@ -1380,7 +1376,8 @@
     function renderAttendance(attData) {
       if (attData) {
         allAttendance = attData.logs;
-        document.getElementById('istSubtitle').textContent = `Current IST Server Time: ${attData.istNow} (${attData.today})`;
+        const istSub = document.getElementById('istSubtitle');
+        if (istSub) istSub.textContent = '';
       }
       const q = (document.getElementById('attSearchInput')?.value || '').trim().toLowerCase();
       const rows = q ? allAttendance.filter((l) => `${l.employee_name} ${l.department} ${l.work_date} ${l.status}`.toLowerCase().includes(q)) : allAttendance;

@@ -91,8 +91,13 @@
       if (s2) s2.textContent = completed.length;
       if (s3) s3.textContent = completed.length ? `${avgScore}%` : '—';
       if (eng) {
-        eng.className = `badge ${state.liveEnabled ? 'badge-green' : 'badge-amber'}`;
-        eng.textContent = state.liveEnabled ? 'Gemini Live Voice Ready' : 'Classic Mode (Add GEMINI_API_KEY)';
+        if (state.liveEnabled) {
+          eng.style.display = 'none';
+        } else {
+          eng.style.display = '';
+          eng.className = 'badge badge-amber';
+          eng.textContent = 'Classic Mode';
+        }
       }
 
       const pendingBox = container.querySelector('#aiPendingCards');
@@ -173,8 +178,8 @@
       container.innerHTML = `
         <div class="card" style="margin-bottom:20px;background:var(--bg-card);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:24px 26px;">
           <div style="max-width:580px;min-width:0;">
-            <span id="aiEngBadge" class="badge badge-green" style="margin-bottom:10px;">Voice Ready</span>
-            <h2 style="color:var(--text-primary);font-size:1.25rem;font-weight:700;margin:0 0 6px;letter-spacing:-0.02em;">Live Voice Screening</h2>
+            <span id="aiEngBadge" class="badge badge-green" style="display:none;margin-bottom:10px;"></span>
+            <h2 style="color:var(--text-primary);font-size:1.25rem;font-weight:700;margin:0 0 6px;letter-spacing:-0.02em;">Live Screening</h2>
             <p style="color:var(--text-secondary);font-size:0.86rem;margin:0;line-height:1.55;">
               Conduct real-time spoken candidate interviews tailored to the role and job description, with full transcripts and structured hiring scorecards saved automatically.
             </p>

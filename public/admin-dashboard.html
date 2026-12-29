@@ -150,7 +150,6 @@
         <div class="page-head">
           <div>
             <h1>Admin Overview</h1>
-            <p>Only administrators can publish, close, or delete job postings and manage user accounts.</p>
           </div>
           <button type="button" class="btn btn-orange" onclick="switchView('jobs'); document.getElementById('newJobBtn').click();">+ Post New Role</button>
         </div>
@@ -193,7 +192,6 @@
         <div class="page-head">
           <div>
             <h1>Recruiter Access Approvals</h1>
-            <p>Only recruiters approved by an Admin can sign in to the Recruiter ATS portal.</p>
           </div>
         </div>
         <div class="card" style="margin-bottom:14px;padding:12px 16px;">
@@ -224,8 +222,7 @@
       <section class="tab-view" id="view-jobs">
         <div class="page-head">
           <div>
-            <h1>Job Postings (Admin Only)</h1>
-            <p>Publish, reopen, close, or delete roles. Changes appear immediately on the public landing page and Careers page.</p>
+            <h1>Job Postings</h1>
           </div>
           <button type="button" class="btn btn-orange" id="newJobBtn">+ Post New Role</button>
         </div>
@@ -254,7 +251,6 @@
         <div class="page-head">
           <div>
             <h1>Manage Users</h1>
-            <p>Create new recruiter, admin, or candidate accounts stored with scrypt password hashing in SQLite.</p>
           </div>
           <button type="button" class="btn btn-orange" id="newUserBtn">+ Add User</button>
         </div>
@@ -377,8 +373,7 @@
       <section class="tab-view" id="view-hrms">
         <div class="page-head">
           <div>
-            <h1>Recruiter HRMS &mdash; Attendance, Payouts &amp; Leaves</h1>
-            <p>Track attendance, &#8377;5,500/submission monthly payout (capped at 25/recruiter/month), shifts, breaks &amp; leaves.</p>
+            <h1>Recruiter HRMS</h1>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline-dark btn-sm" id="refreshAdminHrmsBtn">Refresh</button>
@@ -426,7 +421,6 @@
         <div class="page-head">
           <div>
             <h1>Interview Studio</h1>
-            <p>Assign live voice interviews to candidates, review transcripts, and inspect hiring scorecards.</p>
           </div>
         </div>
         <div id="adminMockInterviewRoot"></div>
@@ -437,7 +431,6 @@
         <div class="page-head">
           <div>
             <h1>Real-Time Check-In / Check-Out &amp; Sessions</h1>
-            <p>Live timer starts on Check-In (HRMS Clock In) and stops immediately on Check-Out. Auto-syncs every 15s while open.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <span class="badge badge-green" id="liveSyncBadge">&#9679; LIVE &middot; 15s auto-sync</span>
@@ -540,7 +533,7 @@
   </div>
 
   <script src="/app.js?v=20261229q"></script>
-  <script src="/mock-interview.js?v=20261229h"></script>
+  <script src="/mock-interview.js?v=20261229r"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     Ascenso.initSlidingMenu('ascenso_admin_drawer');
@@ -1073,7 +1066,7 @@
       const recOptions = `<option value="">— Unassigned —</option>` +
         recruitersCache.map((r) => `<option value="${r.id}" ${c && Number(c.assigned_recruiter_id) === Number(r.id) ? 'selected' : ''}>${Ascenso.escapeHtml(r.full_name)} (${Ascenso.escapeHtml(r.role === 'co_admin' ? 'Co-Admin' : r.role)})</option>`).join('');
 
-      openModal(c ? `Edit Candidate — ${c.full_name}` : 'Add Candidate Profile (Admin Only)', `
+      openModal(c ? `Edit Candidate — ${c.full_name}` : 'Add Candidate Profile', `
         <form id="candForm">
           <div class="form-row">
             <div class="form-group"><label class="form-label" for="cfName">Full Name *</label><input id="cfName" class="form-input" required value="${Ascenso.escapeHtml(c?.full_name || '')}" /></div>
@@ -1905,7 +1898,7 @@
     });
 
     document.getElementById('newJobBtn').addEventListener('click', () => {
-      openModal('Post New Open Role (Admin Only)', `
+      openModal('Post New Open Role', `
         <form id="newJobForm">
           <div class="form-group"><label class="form-label" for="njTitle">Job Title *</label><input id="njTitle" class="form-input" required placeholder="e.g., Full-Stack Engineer" /></div>
           <div class="form-row">
