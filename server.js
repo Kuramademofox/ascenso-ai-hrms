@@ -1391,6 +1391,35 @@ async function handleAPI(req, res, url) {
     });
   }
 
+  // ---------- FETCH SINGLE APPLICATION JD ON DEMAND (FAST, AVOIDS LOADING MBs ON LIST PAGES) ----------
+  const jdMatch = pathname.match(/^\/api\/applications\/(\d+)\/jd$/);
+  if (method === 'GET' && jdMatch) {
+    const session = await getAuthenticatedSession(req);
+    if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
+    const appId = Number(jdMatch[1]);
+    const app = await db.prepare(`
+      SELECT a.id, a.user_id, a.email, a.current_company, a.custom_jd,
+             COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+             COALESCE(j.description, '') as job_description
+      FROM applications a
+      LEFT JOIN jobs j ON j.id = a.job_id
+      WHERE a.id = ?
+    `).get(appId);
+    if (!app) return sendJSON(res, 404, { error: 'Application not found.' });
+    const isElevated = session.role === 'admin' || session.role === 'co_admin';
+    const isOwner = app.user_id === session.id || app.email.toLowerCase() === session.email.toLowerCase();
+    const isAllowedRec = session.role === 'recruiter' && await canRecruiterAccessApp(session, app.id);
+    if (!isElevated && !isOwner && !isAllowedRec) {
+      return sendJSON(res, 403, { error: 'Access denied.' });
+    }
+    return sendJSON(res, 200, {
+      id: app.id,
+      job_title: app.job_title,
+      current_company: app.current_company || '',
+      jd: app.custom_jd || app.job_description || '',
+    });
+  }
+
   // ---------- DOWNLOAD OR INLINE PREVIEW RESUME (PROTECTED) ----------
   const resumeMatch = pathname.match(/^\/api\/applications\/(\d+)\/resume$/);
   if (method === 'GET' && resumeMatch) {
@@ -1776,12 +1805,18 @@ async function handleAPI(req, res, url) {
     if (method === 'GET' && pathname === '/api/admin/submissions') {
       const recruiterIdParam = searchParams.get('recruiterId');
       const recFilterId = recruiterIdParam && /^\d+$/.test(recruiterIdParam) ? Number(recruiterIdParam) : null;
+      // Fast projection: NEVER scan resume_data_base64 blobs or download multi-MB custom_jd/description on list loads.
+      // Single JD loads on demand via GET /api/applications/:id/jd.
       const baseSql = `
-        SELECT ${APP_LIST_COLS_SQL},
+        SELECT a.id, a.job_id, a.user_id, a.full_name, a.email, a.phone, a.experience_years,
+               a.current_company, a.current_location, a.notice_period, a.expected_ctc, a.work_mode,
+               a.resume_original_name,
+               CASE WHEN a.resume_original_name != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '' THEN 1 ELSE 0 END as has_resume,
+               a.ats_score, a.status, a.added_by_recruiter, a.added_by_user_id,
+               a.custom_role, a.applied_at, a.updated_at,
                COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
                CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
                COALESCE(j.location, a.current_location, '') as job_location,
-               COALESCE(j.description, '') as job_description,
                COALESCE(rec.full_name, 'Recruiter') as recruiter_name,
                COALESCE(rec.email, '') as recruiter_email
         FROM applications a
@@ -2041,9 +2076,9 @@ async function handleAPI(req, res, url) {
                        u.ssn_encrypted, u.ssn_last4, u.assigned_recruiter_id, u.assigned_at, u.created_at,
                        rec.full_name as assigned_recruiter_name, rec.email as assigned_recruiter_email,
                        (SELECT COUNT(*) FROM applications a WHERE a.user_id = u.id OR lower(a.email) = lower(u.email)) as application_count,
-                       (SELECT COUNT(*) FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND ((a.resume_data_base64 IS NOT NULL AND length(a.resume_data_base64) > 0) OR (a.resume_stored_name IS NOT NULL AND length(a.resume_stored_name) > 0) OR (a.resume_drive_url IS NOT NULL AND length(a.resume_drive_url) > 0))) as resume_count,
-                       (SELECT a.id FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND ((a.resume_data_base64 IS NOT NULL AND length(a.resume_data_base64) > 0) OR (a.resume_stored_name IS NOT NULL AND length(a.resume_stored_name) > 0) OR (a.resume_drive_url IS NOT NULL AND length(a.resume_drive_url) > 0)) ORDER BY a.id DESC LIMIT 1) as latest_resume_app_id,
-                       (SELECT a.resume_original_name FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND ((a.resume_data_base64 IS NOT NULL AND length(a.resume_data_base64) > 0) OR (a.resume_stored_name IS NOT NULL AND length(a.resume_stored_name) > 0) OR (a.resume_drive_url IS NOT NULL AND length(a.resume_drive_url) > 0)) ORDER BY a.id DESC LIMIT 1) as latest_resume_name
+                       (SELECT COUNT(*) FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND (a.resume_original_name != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '')) as resume_count,
+                       (SELECT a.id FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND (a.resume_original_name != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '') ORDER BY a.id DESC LIMIT 1) as latest_resume_app_id,
+                       (SELECT a.resume_original_name FROM applications a WHERE (a.user_id = u.id OR lower(a.email) = lower(u.email)) AND (a.resume_original_name != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '') ORDER BY a.id DESC LIMIT 1) as latest_resume_name
                 FROM users u
                 LEFT JOIN users rec ON rec.id = u.assigned_recruiter_id
                 WHERE u.role = 'candidate'

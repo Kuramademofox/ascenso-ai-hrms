@@ -1461,10 +1461,16 @@
       }
     };
 
-    window.viewAdminSubJd = function (id) {
+    window.viewAdminSubJd = async function (id) {
       const a = submissionsCache.find((x) => x.id === id);
       if (!a) return;
-      openModal(`JD — ${a.job_title} (${a.current_company || ''})`, `<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.88rem;line-height:1.6;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:14px;">${Ascenso.escapeHtml(a.custom_jd || a.job_description || 'No JD provided.')}</pre>`);
+      openModal(`JD — ${a.job_title} (${a.current_company || ''})`, '<div style="padding:18px;text-align:center;color:var(--text-muted);">Loading job description...</div>');
+      try {
+        const data = await Ascenso.api(`/api/applications/${id}/jd`);
+        openModal(`JD — ${data.job_title || a.job_title} (${data.current_company || a.current_company || ''})`, `<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.88rem;line-height:1.6;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:14px;">${Ascenso.escapeHtml(data.jd || 'No JD provided.')}</pre>`);
+      } catch (err) {
+        openModal(`JD — ${a.job_title}`, `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`);
+      }
     };
 
     window.viewAdminSubResume = async function (id) {

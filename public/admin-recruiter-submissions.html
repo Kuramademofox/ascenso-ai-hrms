@@ -314,22 +314,29 @@
     }
 
     async function loadPage() {
-      const auth = await Ascenso.requireAuth('admin');
-      if (!auth) return;
+      try {
+        // Fetch all in parallel (no auth waterfall!) — backend enforces 401/403 strictly.
+        const [usersData, subData] = await Promise.all([
+          Ascenso.api('/api/admin/users'),
+          Ascenso.api(activeRecId ? `/api/admin/submissions?recruiterId=${encodeURIComponent(activeRecId)}` : '/api/admin/submissions'),
+        ]);
+        recruitersList = (usersData.users || []).filter((u) => u.role === 'recruiter' || u.role === 'admin' || u.role === 'co_admin');
 
-      const [usersData, subData] = await Promise.all([
-        Ascenso.api('/api/admin/users'),
-        Ascenso.api(activeRecId ? `/api/admin/submissions?recruiterId=${encodeURIComponent(activeRecId)}` : '/api/admin/submissions'),
-      ]);
-      recruitersList = (usersData.users || []).filter((u) => u.role === 'recruiter' || u.role === 'admin' || u.role === 'co_admin');
-
-      if (!activeRecId && recruitersList[0]) {
-        const firstRec = recruitersList.find((u) => u.role === 'recruiter') || recruitersList[0];
-        activeRecId = String(firstRec.id);
-        const filtered = await Ascenso.api(`/api/admin/submissions?recruiterId=${encodeURIComponent(activeRecId)}`);
-        allSubs = filtered.submissions || [];
-      } else {
-        allSubs = subData.submissions || [];
+        if (!activeRecId && recruitersList[0]) {
+          const firstRec = recruitersList.find((u) => u.role === 'recruiter') || recruitersList[0];
+          activeRecId = String(firstRec.id);
+          const filtered = await Ascenso.api(`/api/admin/submissions?recruiterId=${encodeURIComponent(activeRecId)}`);
+          allSubs = filtered.submissions || [];
+        } else {
+          allSubs = subData.submissions || [];
+        }
+      } catch (err) {
+        if (err && (err.status === 401 || err.status === 403)) {
+          location.href = '/admin-login.html';
+          return;
+        }
+        Ascenso.showToast(err.message || 'Failed to load submissions', 'error');
+        return;
       }
 
       const sw = document.getElementById('recSwitcher');
@@ -366,10 +373,16 @@
     document.getElementById('viewDayBtn').addEventListener('click', () => { viewMode = 'day'; render(); });
     document.getElementById('viewFlatBtn').addEventListener('click', () => { viewMode = 'flat'; render(); });
 
-    window.viewJd = function (id) {
+    window.viewJd = async function (id) {
       const a = allSubs.find((x) => x.id === id);
       if (!a) return;
-      openModal(`JD — ${a.job_title} (${a.current_company || ''})`, `<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.88rem;line-height:1.6;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:14px;">${Ascenso.escapeHtml(a.custom_jd || a.job_description || 'No JD provided.')}</pre>`);
+      openModal(`JD — ${a.job_title} (${a.current_company || ''})`, '<div style="padding:18px;text-align:center;color:var(--text-muted);">Loading job description...</div>');
+      try {
+        const data = await Ascenso.api(`/api/applications/${id}/jd`);
+        openModal(`JD — ${data.job_title || a.job_title} (${data.current_company || a.current_company || ''})`, `<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.88rem;line-height:1.6;background:var(--blue-50);border:1px solid var(--border);border-radius:8px;padding:14px;">${Ascenso.escapeHtml(data.jd || 'No JD provided.')}</pre>`);
+      } catch (err) {
+        openModal(`JD — ${a.job_title}`, `<div class="alert alert-error show">${Ascenso.escapeHtml(err.message)}</div>`);
+      }
     };
 
     window.viewResume = async function (id) {
