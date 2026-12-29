@@ -29,6 +29,7 @@ const { extractTextFromBuffer, extractTextFromFile } = require('./lib/resumePars
 const { getNotifyEmail, sendResumeEmail, sendOtpEmail, sendInterviewInviteEmail } = require('./lib/mailer');
 const { generateMockQuestions, evaluateMockAnswer, evaluateMockSession } = require('./lib/mockInterview');
 const { VOICE_PERSONAS, isGeminiConfigured, createEphemeralLiveToken, evaluateLiveTranscript } = require('./lib/geminiLive');
+const { isSimliConfigured, createSimliP2PSession } = require('./lib/simliAvatar');
 
 const INCENTIVE_PER_SUBMISSION_INR = 5500;
 const INCENTIVE_MONTHLY_CAP = 25;
@@ -3118,8 +3119,39 @@ async function handleAPI(req, res, url) {
     if (method === 'GET' && pathname === '/api/mock-interview/config') {
       return sendJSON(res, 200, {
         liveEnabled: isGeminiConfigured(),
+        avatarEnabled: isSimliConfigured(),
         personas: Object.entries(VOICE_PERSONAS).map(([id, v]) => ({ id, label: v.label, gender: v.gender })),
       });
+    }
+
+    if (method === 'POST' && pathname === '/api/mock-interview/avatar/session') {
+      if (!isSimliConfigured()) {
+        return sendJSON(res, 503, { error: 'SIMLI_API_KEY is not configured on this server yet.' });
+      }
+      const body = await readJSONBody(req);
+      const mockInterviewId = body.mockInterviewId ? Number(body.mockInterviewId) : null;
+      const inviteToken = String(body.inviteToken || urlToken || '').trim();
+      let voicePersona = VOICE_PERSONAS[body.voicePersona] ? body.voicePersona : 'Aoede';
+
+      if (mockInterviewId) {
+        const row = await db.prepare('SELECT id, candidate_email, voice_persona FROM mock_interviews WHERE id = ?').get(mockInterviewId);
+        if (!row) return sendJSON(res, 404, { error: 'Assigned AI interview not found.' });
+        const hasValidInvite = verifyInterviewToken(row.id, row.candidate_email, inviteToken);
+        if (!session && !hasValidInvite) {
+          return sendJSON(res, 401, { error: 'This interview link is invalid or expired.' });
+        }
+        if (row.voice_persona && VOICE_PERSONAS[row.voice_persona]) voicePersona = row.voice_persona;
+      } else if (!session) {
+        return sendJSON(res, 401, { error: 'Please sign in or open your assigned interview link.' });
+      }
+
+      try {
+        const avatarSession = await createSimliP2PSession({ voicePersona });
+        return sendJSON(res, 200, avatarSession);
+      } catch (err) {
+        console.error('[SIMLI AVATAR ERROR]', err.message);
+        return sendJSON(res, 502, { error: err.message });
+      }
     }
 
     if (method === 'POST' && pathname === '/api/mock-interview/assign') {
