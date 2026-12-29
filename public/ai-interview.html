@@ -22,7 +22,6 @@
         </div>
       </div>
       <div class="st-top-right">
-        <span class="st-pill" id="audioStatPill" style="display:none;font-family:monospace;">&#128266; Ready</span>
         <span class="st-pill" id="enginePill">Checking AI...</span>
         <span class="st-pill" id="topTimer" style="display:none;font-family:monospace;">00:00</span>
         <button type="button" id="copyStudioUrlBtn" class="st-btn" style="padding:7px 11px;font-size:0.74rem;" title="Copy link to open in Chrome / Edge">Copy Link</button>
@@ -41,7 +40,6 @@
       const root = document.getElementById('studioRoot');
       const topMeta = document.getElementById('topMeta');
       const enginePill = document.getElementById('enginePill');
-      const audioStatPill = document.getElementById('audioStatPill');
       const topTimer = document.getElementById('topTimer');
       const backDashBtn = document.getElementById('backDashBtn');
       document.getElementById('copyStudioUrlBtn')?.addEventListener('click', () => {
@@ -132,72 +130,6 @@
         return btoa(bin);
       }
 
-      function encodePcm24kToWavUrl(floatChunks) {
-        let total = 0;
-        for (const c of floatChunks) total += c.length;
-        if (!total) return '';
-        const buf = new ArrayBuffer(44 + total * 2);
-        const view = new DataView(buf);
-        const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
-        writeStr(0, 'RIFF');
-        view.setUint32(4, 36 + total * 2, true);
-        writeStr(8, 'WAVE');
-        writeStr(12, 'fmt ');
-        view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true);
-        view.setUint16(22, 1, true);
-        view.setUint32(24, 24000, true);
-        view.setUint32(28, 48000, true);
-        view.setUint16(32, 2, true);
-        view.setUint16(34, 16, true);
-        writeStr(36, 'data');
-        view.setUint32(40, total * 2, true);
-        let offset = 44;
-        for (const c of floatChunks) {
-          for (let i = 0; i < c.length; i++) {
-            const s = Math.max(-1, Math.min(1, c[i]));
-            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-            offset += 2;
-          }
-        }
-        return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-      }
-
-      // Attach audio playback via HTML5 <audio> automatically if Web Audio failed/suspended
-      let turnPcmChunks = [];
-      let totalAudioChunks = 0;
-      let lastPeak = 0;
-
-      function updateAudioStatPill() {
-        if (!audioStatPill) return;
-        audioStatPill.style.display = 'inline-flex';
-        const st = S.outCtx ? S.outCtx.state : 'none';
-        audioStatPill.className = `st-pill ${st === 'running' && totalAudioChunks > 0 ? 'live' : (st === 'suspended' ? 'warn' : '')}`;
-        audioStatPill.textContent = `🔊 ${st} · ${totalAudioChunks} ch${lastPeak > 0 ? ` · ${(lastPeak * 100).toFixed(0)}%` : ''}`;
-      }
-
-      function finalizeAiTurnAudio() {
-        if (!turnPcmChunks.length) return;
-        const wavUrl = encodePcm24kToWavUrl(turnPcmChunks);
-        turnPcmChunks = [];
-        if (!wavUrl) return;
-        for (let i = S.transcript.length - 1; i >= 0; i--) {
-          if (S.transcript[i].speaker === 'ai') {
-            S.transcript[i].audioUrl = wavUrl;
-            break;
-          }
-        }
-        // If Web Audio context was suspended/muted by browser, play real HTML5 <audio> element directly!
-        if (!S.outCtx || S.outCtx.state !== 'running') {
-          try {
-            const a = new Audio(wavUrl);
-            a.volume = 1.0;
-            a.play().catch(() => showAudioUnlockBanner(true));
-          } catch {}
-        }
-        updateTranscriptAndCaptions();
-      }
-
       function base64Pcm24kToFloat32(b64) {
         const bin = atob(b64);
         const len = bin.length - (bin.length % 2);
@@ -255,7 +187,6 @@
           osc.start(t + i * 0.14);
           osc.stop(t + i * 0.14 + 0.26);
         });
-        Ascenso.showToast(`Speaker test played (${S.outCtx.sampleRate} Hz, ${S.outCtx.state})`, 'success');
       }
 
       function showAudioUnlockBanner(show) {
@@ -333,7 +264,7 @@
         if (!canvas) return;
         if (S.orbRaf) cancelAnimationFrame(S.orbRaf);
         const ctx = canvas.getContext('2d');
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         const size = 360;
         canvas.width = size * dpr;
         canvas.height = size * dpr;
@@ -498,10 +429,7 @@
           } else {
             box.innerHTML = S.transcript.map((t) => `
               <div class="st-msg ${t.speaker === 'ai' ? 'ai' : 'cand'}">
-                <div class="st-msg-meta" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <span>${t.speaker === 'ai' ? esc(personaInfo().label) : esc(S.form.candidateName || 'You')} &middot; ${esc(t.ts)}</span>
-                  ${t.audioUrl ? `<button type="button" class="st-btn" style="padding:2px 8px;font-size:0.68rem;" onclick="const a=new Audio('${t.audioUrl}');a.volume=1;a.play();">▶ Play</button>` : ''}
-                </div>
+                <div class="st-msg-meta">${t.speaker === 'ai' ? esc(personaInfo().label) : esc(S.form.candidateName || 'You')} &middot; ${esc(t.ts)}</div>
                 <div>${esc(t.text)}</div>
               </div>
             `).join('');
@@ -516,7 +444,10 @@
       }
 
       async function boot() {
-        const me = await Ascenso.api('/api/auth/me').catch(() => null);
+        const [me, cfg] = await Promise.all([
+          Ascenso.api('/api/auth/me').catch(() => null),
+          Ascenso.api('/api/mock-interview/config').catch(() => ({ liveEnabled: false })),
+        ]);
         if (!me || !me.user) {
           location.href = '/candidate-login.html';
           return;
@@ -528,7 +459,6 @@
         S.form.candidateName = me.user.full_name || '';
         S.form.candidateEmail = me.user.role === 'candidate' ? me.user.email : '';
 
-        const cfg = await Ascenso.api('/api/mock-interview/config').catch(() => ({ liveEnabled: false }));
         S.liveEnabled = Boolean(cfg.liveEnabled);
         enginePill.className = `st-pill ${S.liveEnabled ? 'live' : 'warn'}`;
         enginePill.textContent = S.liveEnabled ? 'Gemini Live Ready' : 'Classic Mode';
@@ -593,10 +523,6 @@
         unlockOutputAudio();
 
         S.transcript = [];
-        turnPcmChunks = [];
-        totalAudioChunks = 0;
-        lastPeak = 0;
-        updateAudioStatPill();
         S.startedAt = Date.now();
         S.phase = 'live';
         S.orbMode = 'connecting';
@@ -684,7 +610,7 @@
                 try {
                   if (S.inCtx.state === 'suspended') S.inCtx.resume().catch(() => {});
                   const src = S.inCtx.createMediaStreamSource(S.micStream);
-                  const proc = S.inCtx.createScriptProcessor(2048, 1, 1);
+                  const proc = S.inCtx.createScriptProcessor(4096, 1, 1);
                   S.procNode = proc;
                   const rate = S.inCtx.sampleRate;
                   proc.onaudioprocess = (e) => {
@@ -739,13 +665,6 @@
                     showAudioUnlockBanner(false);
                   }
                   const f32 = base64Pcm24kToFloat32(p.inlineData.data);
-                  turnPcmChunks.push(f32);
-                  totalAudioChunks += 1;
-                  for (let i = 0; i < f32.length; i += 16) {
-                    const a = Math.abs(f32[i]);
-                    if (a > lastPeak) lastPeak = a;
-                  }
-                  if (totalAudioChunks === 1 || totalAudioChunks % 4 === 0) updateAudioStatPill();
                   const ab = S.outCtx.createBuffer(1, f32.length, 24000);
                   ab.getChannelData(0).set(f32);
                   const src = S.outCtx.createBufferSource();
@@ -761,11 +680,7 @@
                 }
               }
             }
-            if (sc.turnComplete) {
-              finalizeAiTurnAudio();
-              finalizeSpeaker('ai');
-              updateAudioStatPill();
-            }
+            if (sc.turnComplete) finalizeSpeaker('ai');
           });
 
           ws.addEventListener('close', () => {
