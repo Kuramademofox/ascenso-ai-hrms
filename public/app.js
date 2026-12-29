@@ -522,9 +522,41 @@ window.Ascenso = (function () {
     };
   }
 
+  function applyTheme(name) {
+    const allowed = new Set(['cream', 'mono', 'mila']);
+    const t = allowed.has(name) ? name : 'cream';
+    if (t === 'cream') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', t);
+    try { localStorage.setItem('ascenso_theme', t); } catch {}
+    document.querySelectorAll('.theme-chip').forEach((b) => {
+      b.classList.toggle('active', b.dataset.themePick === t);
+    });
+  }
+
+  function mountThemeSwitcher(targetContainer) {
+    if (!targetContainer || targetContainer.querySelector('.theme-switcher')) return;
+    const saved = (() => { try { return localStorage.getItem('ascenso_theme') || 'cream'; } catch { return 'cream'; } })();
+    const bar = document.createElement('div');
+    bar.className = 'theme-switcher';
+    bar.innerHTML = `
+      <button type="button" class="theme-chip" data-theme-pick="cream" title="Cream &amp; Black (Editorial Studio)"><span class="theme-dot" style="background:#f3efe6;"></span>Cream</button>
+      <button type="button" class="theme-chip" data-theme-pick="mono" title="Black &amp; White (Press)"><span class="theme-dot" style="background:#000000;"></span>B&amp;W</button>
+      <button type="button" class="theme-chip" data-theme-pick="mila" title="White, Purple &amp; Orange"><span class="theme-dot" style="background:#5b21b6;border-color:#ea580c;"></span>Mila</button>
+    `;
+    targetContainer.prepend(bar);
+    bar.querySelectorAll('.theme-chip').forEach((btn) => {
+      btn.addEventListener('click', () => applyTheme(btn.dataset.themePick));
+    });
+    applyTheme(saved);
+  }
+
+  // Apply persisted theme immediately on script load
+  try { applyTheme(localStorage.getItem('ascenso_theme') || 'cream'); } catch {}
+
   function initSlidingMenu(storageKey = 'ascenso_drawer_open') {
     const shell = document.querySelector('.admin-shell.drawer-shell');
     if (!shell) return;
+    mountThemeSwitcher(shell.querySelector('.sidebar-bottom'));
     const isDesktop = () => window.innerWidth > 960;
     const setOpen = (open, persist = false) => {
       shell.classList.toggle('menu-open', Boolean(open));

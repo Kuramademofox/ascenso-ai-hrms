@@ -171,11 +171,11 @@
     function render() {
       const isAdmin = mode === 'admin';
       container.innerHTML = `
-        <div class="card" style="margin-bottom:20px;background:#ffffff;border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:24px 26px;">
+        <div class="card" style="margin-bottom:20px;background:var(--bg-card);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:24px 26px;">
           <div style="max-width:580px;min-width:0;">
             <span id="aiEngBadge" class="badge badge-green" style="margin-bottom:10px;">Voice Ready</span>
-            <h2 style="color:#141413;font-size:1.25rem;font-weight:700;margin:0 0 6px;letter-spacing:-0.02em;">Live Voice Screening</h2>
-            <p style="color:#52525b;font-size:0.86rem;margin:0;line-height:1.55;">
+            <h2 style="color:var(--text-primary);font-size:1.25rem;font-weight:700;margin:0 0 6px;letter-spacing:-0.02em;">Live Voice Screening</h2>
+            <p style="color:var(--text-secondary);font-size:0.86rem;margin:0;line-height:1.55;">
               Conduct real-time spoken candidate interviews tailored to the role and job description, with full transcripts and structured hiring scorecards saved automatically.
             </p>
           </div>
