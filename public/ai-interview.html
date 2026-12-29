@@ -3,29 +3,29 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live AI Interview Studio — ASCENSO AI</title>
+  <title>Interview Studio — ASCENSO AI</title>
   <meta name="robots" content="noindex, nofollow" />
-  <meta name="theme-color" content="#070b14" />
+  <meta name="theme-color" content="#f2f2f7" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/ai-interview.css?v=20261229g" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..700,0..1,-50..200&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/ai-interview.css?v=20261229y" />
 </head>
 <body>
   <div class="studio-shell">
     <header class="st-topbar">
       <div class="st-brand">
-        <span class="st-brand-dot"></span>
-        <div style="min-width:0;">
-          <div class="st-brand-title">ASCENSO AI &middot; Live Studio</div>
-          <div class="st-brand-sub" id="topMeta">Preparing your interview room...</div>
+        <span class="st-brand-mark" id="studioBrandLogo"></span>
+        <div class="st-brand-text">
+          <div class="st-brand-title">ASCENSO AI</div>
+          <div class="st-brand-sub" id="topMeta"></div>
         </div>
       </div>
       <div class="st-top-right">
-        <span class="st-pill" id="enginePill">Checking AI...</span>
+        <span class="st-pill" id="enginePill" style="display:none;"></span>
         <span class="st-pill" id="topTimer" style="display:none;font-family:monospace;">00:00</span>
-        <button type="button" id="copyStudioUrlBtn" class="st-btn" style="padding:7px 11px;font-size:0.74rem;" title="Copy link to open in Chrome / Edge">Copy Link</button>
-        <a href="/candidate-dashboard.html" id="backDashBtn" class="st-btn" style="padding:7px 12px;font-size:0.76rem;">&larr; Dashboard</a>
+        <button type="button" id="copyStudioUrlBtn" class="st-btn" style="padding:7px 13px;font-size:0.78rem;" title="Copy link to open in Chrome / Edge"><span class="material-symbols-rounded">content_copy</span><span class="st-top-lbl">Copy Link</span></button>
+        <a href="/candidate-dashboard.html" id="backDashBtn" class="st-btn" style="padding:7px 14px;font-size:0.78rem;"><span class="material-symbols-rounded">arrow_back</span><span class="st-top-lbl">Dashboard</span></a>
       </div>
     </header>
 
@@ -42,6 +42,9 @@
       const enginePill = document.getElementById('enginePill');
       const topTimer = document.getElementById('topTimer');
       const backDashBtn = document.getElementById('backDashBtn');
+      const studioLogo = document.getElementById('studioBrandLogo');
+      if (studioLogo && Ascenso.LOGO_SVG) studioLogo.innerHTML = Ascenso.LOGO_SVG;
+      const msIcon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${name}</span>`;
       document.getElementById('copyStudioUrlBtn')?.addEventListener('click', () => {
         const u = location.href;
         if (navigator.clipboard?.writeText) navigator.clipboard.writeText(u).then(() => Ascenso.showToast('Copied! Paste in Google Chrome / Edge for full audio.', 'success')).catch(() => prompt('Open in Chrome/Edge:', u));
@@ -197,8 +200,8 @@
         el.id = 'audioUnlockBar';
         el.type = 'button';
         el.className = 'st-btn st-btn-primary';
-        el.style.cssText = 'position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:99;padding:10px 20px;box-shadow:0 12px 32px rgba(6,182,212,0.5);';
-        el.textContent = '🔊 Tap here to enable AI voice audio';
+        el.style.cssText = 'position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:99;padding:10px 20px;box-shadow:0 12px 32px rgba(184,44,111,0.34);';
+        el.innerHTML = `${msIcon('volume_up')} Tap to enable audio`;
         el.addEventListener('click', () => {
           unlockOutputAudio();
           el.remove();
@@ -298,12 +301,12 @@
 
           ctx.clearRect(0, 0, size, size);
 
-          // Ambient outer aura
-          const c1 = S.orbMode === 'listening' ? '16,185,129' : (S.orbMode === 'thinking' ? '168,85,247' : '34,211,238');
+          // Ambient outer aura (warm berry / coral / emerald)
+          const c1 = S.orbMode === 'listening' ? '16,185,129' : (S.orbMode === 'thinking' || S.orbMode === 'connecting' ? '244,91,62' : '236,72,153');
           const aura = ctx.createRadialGradient(cx, cy, 40, cx, cy, 155 + e * 24);
-          aura.addColorStop(0, `rgba(${c1}, ${0.32 + e * 0.25})`);
-          aura.addColorStop(0.55, `rgba(99, 102, 241, ${0.14 + e * 0.14})`);
-          aura.addColorStop(1, 'rgba(7, 11, 20, 0)');
+          aura.addColorStop(0, `rgba(${c1}, ${0.34 + e * 0.25})`);
+          aura.addColorStop(0.55, `rgba(184, 44, 111, ${0.14 + e * 0.14})`);
+          aura.addColorStop(1, 'rgba(24, 24, 27, 0)');
           ctx.fillStyle = aura;
           ctx.beginPath();
           ctx.arc(cx, cy, 175, 0, Math.PI * 2);
@@ -326,8 +329,8 @@
             }
             ctx.closePath();
             ctx.strokeStyle = ring === 0
-              ? `rgba(${c1}, ${0.75 + e * 0.25})`
-              : (ring === 1 ? `rgba(129, 140, 248, ${0.45 + e * 0.3})` : `rgba(192, 132, 252, ${0.28 + e * 0.25})`);
+              ? `rgba(${c1}, ${0.78 + e * 0.22})`
+              : (ring === 1 ? `rgba(244, 91, 62, ${0.42 + e * 0.28})` : `rgba(251, 191, 36, ${0.24 + e * 0.22})`);
             ctx.lineWidth = ring === 0 ? 2.5 : 1.5;
             ctx.stroke();
           }
@@ -337,17 +340,17 @@
           const grad = ctx.createRadialGradient(cx - 18, cy - 20, 8, cx, cy, coreR);
           if (S.orbMode === 'listening') {
             grad.addColorStop(0, '#6ee7b7');
-            grad.addColorStop(0.45, '#0891b2');
-            grad.addColorStop(1, '#1e1b4b');
+            grad.addColorStop(0.5, '#059669');
+            grad.addColorStop(1, '#18181b');
           } else if (S.orbMode === 'thinking' || S.orbMode === 'connecting') {
-            grad.addColorStop(0, '#e879f9');
-            grad.addColorStop(0.5, '#6366f1');
-            grad.addColorStop(1, '#0f172a');
+            grad.addColorStop(0, '#fdba74');
+            grad.addColorStop(0.5, '#e11d48');
+            grad.addColorStop(1, '#27272a');
           } else {
-            grad.addColorStop(0, '#a5f3fc');
-            grad.addColorStop(0.4, '#06b6d4');
-            grad.addColorStop(0.75, '#4f46e5');
-            grad.addColorStop(1, '#0f172a');
+            grad.addColorStop(0, '#f9a8d4');
+            grad.addColorStop(0.4, '#b82c6f');
+            grad.addColorStop(0.78, '#f45b3e');
+            grad.addColorStop(1, '#27272a');
           }
           ctx.fillStyle = grad;
           ctx.beginPath();
@@ -460,8 +463,14 @@
         S.form.candidateEmail = me.user.role === 'candidate' ? me.user.email : '';
 
         S.liveEnabled = Boolean(cfg.liveEnabled);
-        enginePill.className = `st-pill ${S.liveEnabled ? 'live' : 'warn'}`;
-        enginePill.textContent = S.liveEnabled ? 'Gemini Live Ready' : 'Classic Mode';
+        if (S.liveEnabled) {
+          enginePill.style.display = 'none';
+          enginePill.textContent = '';
+        } else {
+          enginePill.style.display = 'inline-flex';
+          enginePill.className = 'st-pill warn';
+          enginePill.textContent = 'Classic Mode';
+        }
 
         if (assignedId) {
           try {
@@ -511,7 +520,7 @@
           }
         }
 
-        topMeta.textContent = S.form.role ? `${S.form.role}${S.form.company ? ' @ ' + S.form.company : ''}` : 'Lobby — Setup Interview';
+        topMeta.textContent = S.form.role ? `${S.form.role}${S.form.company ? ' @ ' + S.form.company : ''}` : '';
         S.phase = 'lobby';
         render();
         // Start camera preview in background so lobby renders INSTANTLY!
@@ -528,6 +537,7 @@
         S.orbMode = 'connecting';
         topMeta.textContent = `${S.form.role}${S.form.company ? ' @ ' + S.form.company : ''} · ${S.form.roundType}`;
         topTimer.style.display = 'inline-flex';
+        enginePill.style.display = 'inline-flex';
         enginePill.className = 'st-pill rec';
         enginePill.textContent = 'CONNECTING...';
         render();
@@ -696,11 +706,12 @@
 
       async function endAndScore() {
         const btn = document.getElementById('endCallBtn');
-        if (btn) { btn.disabled = true; btn.textContent = 'Grading Interview...'; }
+        if (btn) { btn.disabled = true; btn.innerHTML = `${msIcon('hourglass_top')}<span>Scoring...</span>`; }
         const durationSeconds = Math.round((Date.now() - S.startedAt) / 1000);
         const transcriptCopy = S.transcript.map(({ speaker, text, ts }) => ({ speaker, text, ts }));
         cleanupAll(false);
         topTimer.style.display = 'none';
+        enginePill.style.display = 'inline-flex';
         enginePill.className = 'st-pill';
         enginePill.textContent = 'Scoring...';
         try {
@@ -724,8 +735,7 @@
           });
           S.report = report;
           S.phase = 'report';
-          enginePill.className = 'st-pill live';
-          enginePill.textContent = 'Scorecard Saved';
+          enginePill.style.display = 'none';
           render();
         } catch (err) {
           Ascenso.showToast(err.message, 'error');
@@ -747,6 +757,7 @@
           S.currentEval = null;
           S.startedAt = Date.now();
           S.phase = 'classic';
+          enginePill.style.display = 'inline-flex';
           enginePill.className = 'st-pill warn';
           enginePill.textContent = 'Classic Q&A';
           render();
@@ -767,18 +778,15 @@
                   <span style="font-size:0.82rem;">Camera preview is off</span>
                 </div>
                 <div class="st-cam-controls">
-                  <button type="button" class="st-icon-btn ${S.micOn ? '' : 'off'}" id="lobbyMicBtn" title="Toggle Microphone">${S.micOn ? '&#127908;' : '&#128263;'}</button>
-                  <button type="button" class="st-icon-btn ${S.camOn ? '' : 'off'}" id="lobbyCamBtn" title="Toggle Camera">${S.camOn ? '&#127909;' : '&#128683;'}</button>
-                  <button type="button" class="st-icon-btn" id="lobbyTestSpkBtn" title="Test Speaker">&#128266;</button>
+                  <button type="button" class="st-icon-btn ${S.micOn ? '' : 'off'}" id="lobbyMicBtn" title="Toggle Microphone">${msIcon(S.micOn ? 'mic' : 'mic_off')}</button>
+                  <button type="button" class="st-icon-btn ${S.camOn ? '' : 'off'}" id="lobbyCamBtn" title="Toggle Camera">${msIcon(S.camOn ? 'videocam' : 'videocam_off')}</button>
+                  <button type="button" class="st-icon-btn" id="lobbyTestSpkBtn" title="Test Speaker">${msIcon('volume_up')}</button>
                 </div>
               </div>
 
               <div class="st-lobby-card">
-                <span class="st-pill ${assignedId ? 'live' : ''}">${assignedId ? 'Assigned Interview Ready' : 'Ready to Practice'}</span>
-                <h1>${assignedId ? esc(S.form.role) : 'Join Live AI Interview'}</h1>
-                <p>${assignedId
-                  ? `${S.form.company ? esc(S.form.company) + ' &middot; ' : ''}${esc(S.form.roundType)}${S.form.dueDate ? ' &middot; Due ' + esc(S.form.dueDate) : ''}`
-                  : 'Real-time voice conversation powered by Gemini Live. Speak naturally, interrupt anytime, and receive an instant AI scorecard.'}</p>
+                <h1>${assignedId ? esc(S.form.role) : 'Start your interview'}</h1>
+                ${assignedId ? `<p>${S.form.company ? esc(S.form.company) + ' &middot; ' : ''}${esc(S.form.roundType)}${S.form.dueDate ? ' &middot; Due ' + esc(S.form.dueDate) : ''}</p>` : ''}
 
                 <div class="st-grid-2">
                   <div class="st-field">
@@ -823,7 +831,7 @@
                 </div>
 
                 <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;">
-                  <button type="button" class="st-btn st-btn-primary" id="joinLiveBtn" style="flex:1;padding:12px 18px;font-size:0.9rem;">&#127908; Join Live Interview &rarr;</button>
+                  <button type="button" class="st-btn st-btn-primary" id="joinLiveBtn" style="flex:1;padding:12px 18px;font-size:0.9rem;">${msIcon('mic')}Start Interview</button>
                   <button type="button" class="st-btn" id="openClassicBtn">Classic Q&amp;A</button>
                 </div>
               </div>
@@ -880,7 +888,7 @@
             <div class="st-room ${S.drawerOpen ? '' : 'no-drawer'}" id="stRoom">
               <section class="st-stage">
                 <div class="st-ai-nametag">
-                  <span class="st-brand-dot"></span>
+                  <span class="st-live-dot"></span>
                   <div>
                     <strong>${esc(p.label)} &middot; AI Interviewer</strong>
                     <span>${esc(S.form.roundType)}</span>
@@ -912,10 +920,10 @@
                 <div class="st-drawer-body" id="drawerTranscript">
                   ${S.drawerTab === 'info' ? `
                     <div style="font-size:0.84rem;line-height:1.6;">
-                      <div style="margin-bottom:10px;"><strong style="color:var(--st-cyan);">Role:</strong> ${esc(S.form.role)}</div>
-                      ${S.form.company ? `<div style="margin-bottom:10px;"><strong style="color:var(--st-cyan);">Company:</strong> ${esc(S.form.company)}</div>` : ''}
-                      <div style="margin-bottom:10px;"><strong style="color:var(--st-cyan);">Round:</strong> ${esc(S.form.roundType)}</div>
-                      <div><strong style="color:var(--st-cyan);">Job Description:</strong><div style="color:var(--st-sub);white-space:pre-wrap;margin-top:6px;font-size:0.79rem;">${esc(S.form.jdText || 'No JD provided.')}</div></div>
+                      <div style="margin-bottom:10px;"><strong style="color:var(--st-berry);">Role:</strong> ${esc(S.form.role)}</div>
+                      ${S.form.company ? `<div style="margin-bottom:10px;"><strong style="color:var(--st-berry);">Company:</strong> ${esc(S.form.company)}</div>` : ''}
+                      <div style="margin-bottom:10px;"><strong style="color:var(--st-berry);">Round:</strong> ${esc(S.form.roundType)}</div>
+                      <div><strong style="color:var(--st-berry);">Job Description:</strong><div style="color:var(--st-sub);white-space:pre-wrap;margin-top:6px;font-size:0.79rem;">${esc(S.form.jdText || 'No JD provided.')}</div></div>
                     </div>` : ''}
                 </div>
                 <form class="st-drawer-input" id="drawerTextForm">
@@ -926,12 +934,12 @@
             </div>
 
             <div class="st-dock">
-              <button type="button" class="st-dock-btn ${S.micOn ? '' : 'off'}" id="dockMicBtn">${S.micOn ? '&#127908;' : '&#128263;'} <span class="lbl">${S.micOn ? 'Mute' : 'Unmute'}</span></button>
-              <button type="button" class="st-dock-btn ${S.camOn ? '' : 'off'}" id="dockCamBtn">${S.camOn ? '&#127909;' : '&#128683;'} <span class="lbl">Cam</span></button>
-              <button type="button" class="st-dock-btn ${S.captionsOn ? 'active' : ''}" id="dockCapBtn">CC <span class="lbl">Captions</span></button>
-              <button type="button" class="st-dock-btn" id="dockTestSpkBtn" title="Test Speaker">&#128266; <span class="lbl">Sound</span></button>
-              <button type="button" class="st-dock-btn ${S.drawerOpen ? 'active' : ''}" id="dockDrawerBtn">&#128172; <span class="lbl">Transcript</span></button>
-              <button type="button" class="st-dock-end" id="endCallBtn">End &amp; Score</button>
+              <button type="button" class="st-dock-btn ${S.micOn ? '' : 'off'}" id="dockMicBtn" title="Toggle Microphone">${msIcon(S.micOn ? 'mic' : 'mic_off')}<span class="lbl">${S.micOn ? 'Mute' : 'Unmute'}</span></button>
+              <button type="button" class="st-dock-btn ${S.camOn ? '' : 'off'}" id="dockCamBtn" title="Toggle Camera">${msIcon(S.camOn ? 'videocam' : 'videocam_off')}<span class="lbl">Cam</span></button>
+              <button type="button" class="st-dock-btn ${S.captionsOn ? 'active' : ''}" id="dockCapBtn" title="Toggle Captions">${msIcon('closed_caption')}<span class="lbl">Captions</span></button>
+              <button type="button" class="st-dock-btn" id="dockTestSpkBtn" title="Test Speaker">${msIcon('volume_up')}<span class="lbl">Sound</span></button>
+              <button type="button" class="st-dock-btn ${S.drawerOpen ? 'active' : ''}" id="dockDrawerBtn" title="Transcript">${msIcon('chat')}<span class="lbl">Transcript</span></button>
+              <button type="button" class="st-dock-end" id="endCallBtn">${msIcon('call_end')}<span>End &amp; Score</span></button>
             </div>
           `;
 
@@ -944,14 +952,14 @@
           document.getElementById('dockMicBtn').addEventListener('click', (e) => {
             S.micOn = !S.micOn;
             e.currentTarget.classList.toggle('off', !S.micOn);
-            e.currentTarget.innerHTML = `${S.micOn ? '&#127908;' : '&#128263;'} <span class="lbl">${S.micOn ? 'Mute' : 'Unmute'}</span>`;
+            e.currentTarget.innerHTML = `${msIcon(S.micOn ? 'mic' : 'mic_off')}<span class="lbl">${S.micOn ? 'Mute' : 'Unmute'}</span>`;
           });
           document.getElementById('dockCamBtn').addEventListener('click', async (e) => {
             S.camOn = !S.camOn;
             await ensureCamera();
             attachCamTo('pipVideo');
             e.currentTarget.classList.toggle('off', !S.camOn);
-            e.currentTarget.innerHTML = `${S.camOn ? '&#127909;' : '&#128683;'} <span class="lbl">Cam</span>`;
+            e.currentTarget.innerHTML = `${msIcon(S.camOn ? 'videocam' : 'videocam_off')}<span class="lbl">Cam</span>`;
           });
           document.getElementById('dockCapBtn').addEventListener('click', (e) => {
             S.captionsOn = !S.captionsOn;
@@ -1002,17 +1010,17 @@
                   <textarea id="classicAnsBox" class="st-textarea" style="min-height:150px;" placeholder="Speak with Mic or type your answer (50–150 words, STAR method)..."></textarea>
                   <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
                     <button type="button" class="st-btn st-btn-primary" id="classicSubBtn">Submit &amp; Score</button>
-                    ${SpeechRec ? `<button type="button" class="st-btn" id="classicMicBtn">&#127908; Speak</button>` : ''}
+                    ${SpeechRec ? `<button type="button" class="st-btn" id="classicMicBtn">${msIcon('mic')}Speak</button>` : ''}
                     <button type="button" class="st-btn" id="classicSkipBtn">Skip</button>
                   </div>
                 ` : `
-                  <div style="background:rgba(255,255,255,0.04);border:1px solid var(--st-border);border-radius:14px;padding:16px;margin-top:12px;">
+                  <div style="background:#f8f8fa;border:1px solid #e4e4e7;border-radius:14px;padding:16px;margin-top:12px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-                      <strong style="font-size:1.1rem;color:var(--st-cyan);">Score: ${ev.score}/100</strong>
-                      <button type="button" class="st-btn st-btn-primary" id="classicNextBtn">${S.qIdx + 1 < qs.length ? 'Next Question &rarr;' : 'Finish &amp; Save Report'}</button>
+                      <strong style="font-size:1.1rem;color:var(--st-berry);">Score: ${ev.score}/100</strong>
+                      <button type="button" class="st-btn st-btn-primary" id="classicNextBtn">${S.qIdx + 1 < qs.length ? 'Next Question' : 'Finish &amp; Save Report'}${msIcon('arrow_forward')}</button>
                     </div>
-                    ${ev.strengths.length ? `<p style="font-size:0.84rem;color:#6ee7b7;margin-top:8px;">${ev.strengths.map(esc).join(' ')}</p>` : ''}
-                    ${ev.improvements.length ? `<p style="font-size:0.84rem;color:#fcd34d;margin-top:6px;">${ev.improvements.map(esc).join(' ')}</p>` : ''}
+                    ${ev.strengths.length ? `<p style="font-size:0.84rem;color:#15803d;margin-top:8px;">${ev.strengths.map(esc).join(' ')}</p>` : ''}
+                    ${ev.improvements.length ? `<p style="font-size:0.84rem;color:#b45309;margin-top:6px;">${ev.improvements.map(esc).join(' ')}</p>` : ''}
                   </div>
                 `}
               </div>
@@ -1033,12 +1041,12 @@
             if (mb && SpeechRec) {
               let rec = null;
               mb.addEventListener('click', () => {
-                if (rec) { try { rec.stop(); } catch {} rec = null; mb.textContent = '🎤 Speak'; return; }
+                if (rec) { try { rec.stop(); } catch {} rec = null; mb.innerHTML = `${msIcon('mic')}Speak`; return; }
                 rec = new SpeechRec(); rec.lang = 'en-IN'; rec.continuous = true; rec.interimResults = true;
                 const box = document.getElementById('classicAnsBox');
                 const base = box.value.trim();
                 rec.onresult = (e) => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' '; box.value = `${base ? base + ' ' : ''}${t.trim()}`; };
-                mb.textContent = 'Stop Mic';
+                mb.innerHTML = `${msIcon('stop_circle')}Stop Mic`;
                 try { rec.start(); } catch {}
               });
             }
@@ -1073,8 +1081,8 @@
                   </div>
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <button type="button" class="st-btn" onclick="window.print()">Print / PDF</button>
-                  <a href="${backDashBtn.href}" class="st-btn st-btn-primary">Done &rarr; Dashboard</a>
+                  <button type="button" class="st-btn" onclick="window.print()">${msIcon('print')}Print / PDF</button>
+                  <a href="${backDashBtn.href}" class="st-btn st-btn-primary">Done ${msIcon('arrow_forward')}</a>
                 </div>
               </div>
 
@@ -1086,17 +1094,17 @@
 
               <div class="st-report-card">
                 <h3 style="margin-bottom:8px;">AI Hiring Summary</h3>
-                <p style="color:#cbd5e1;font-size:0.9rem;line-height:1.6;">${esc(r.summaryFeedback)}</p>
+                <p style="color:#334155;font-size:0.9rem;line-height:1.6;">${esc(r.summaryFeedback)}</p>
                 <div class="st-grid-2" style="margin-top:16px;">
-                  <div style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:12px;padding:14px;">
-                    <strong style="color:#6ee7b7;font-size:0.84rem;">Strengths</strong>
-                    <ul style="margin:6px 0 0;padding-left:18px;font-size:0.82rem;color:#d1fae5;line-height:1.6;">
+                  <div style="background:#ecfdf5;border:1px solid #bbf7d0;border-radius:12px;padding:14px;">
+                    <strong style="color:#15803d;font-size:0.84rem;">Strengths</strong>
+                    <ul style="margin:6px 0 0;padding-left:18px;font-size:0.82rem;color:#166534;line-height:1.6;">
                       ${(r.strengths || []).length ? r.strengths.map((x) => `<li>${esc(x)}</li>`).join('') : '<li>Completed interview session.</li>'}
                     </ul>
                   </div>
-                  <div style="background:rgba(244,63,94,0.1);border:1px solid rgba(244,63,94,0.3);border-radius:12px;padding:14px;">
-                    <strong style="color:#fda4af;font-size:0.84rem;">Gaps / Red Flags</strong>
-                    <ul style="margin:6px 0 0;padding-left:18px;font-size:0.82rem;color:#ffe4e6;line-height:1.6;">
+                  <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:12px;padding:14px;">
+                    <strong style="color:#be123c;font-size:0.84rem;">Gaps / Red Flags</strong>
+                    <ul style="margin:6px 0 0;padding-left:18px;font-size:0.82rem;color:#9f1239;line-height:1.6;">
                       ${(r.redFlags || []).length ? r.redFlags.map((x) => `<li>${esc(x)}</li>`).join('') : '<li>No major red flags flagged.</li>'}
                     </ul>
                   </div>
