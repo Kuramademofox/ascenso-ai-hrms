@@ -31,6 +31,16 @@ const { VOICE_PERSONAS, isGeminiConfigured, createEphemeralLiveToken, evaluateLi
 const INCENTIVE_PER_SUBMISSION_INR = 5500;
 const INCENTIVE_MONTHLY_CAP = 25;
 
+// Lightweight column list for ALL application list/lookup queries — NEVER downloads multi-MB resume_data_base64 blobs!
+const APP_LIST_COLS_SQL = `
+  a.id, a.job_id, a.user_id, a.full_name, a.email, a.phone, a.experience_years,
+  a.current_company, a.current_location, a.notice_period, a.expected_ctc, a.work_mode,
+  a.linkedin_url, a.cover_note, a.resume_original_name, a.resume_stored_name, a.resume_drive_url,
+  CASE WHEN a.resume_data_base64 != '' OR a.resume_stored_name != '' OR a.resume_drive_url != '' THEN 1 ELSE 0 END as has_resume,
+  a.ats_score, a.ats_breakdown_json, a.status, a.added_by_recruiter, a.added_by_user_id,
+  a.custom_role, a.custom_jd, a.applied_at, a.updated_at
+`;
+
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SESSION_COOKIE = 'ascenso_session';
@@ -1384,7 +1394,7 @@ async function handleAPI(req, res, url) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Not authenticated.' });
     const rows = await db.prepare(`
-      SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+      SELECT ${APP_LIST_COLS_SQL}, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
              CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
              COALESCE(j.department, 'Client / Marketing') as department,
              COALESCE(j.location, a.current_location, '') as job_location,
@@ -1722,7 +1732,7 @@ async function handleAPI(req, res, url) {
 
     if (method === 'GET' && pathname === '/api/admin/submissions') {
       const rows = await db.prepare(`
-        SELECT a.*,
+        SELECT ${APP_LIST_COLS_SQL},
                COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
                CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
                COALESCE(j.location, a.current_location, '') as job_location,
@@ -2453,7 +2463,7 @@ async function handleAPI(req, res, url) {
       const isElevated = session.role === 'admin' || session.role === 'co_admin';
       // Strictly isolate per recruiter: only assigned candidates' applications or own unassigned submissions
       const querySql = `
-        SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
+        SELECT ${APP_LIST_COLS_SQL}, COALESCE(NULLIF(a.custom_role, ''), j.title, 'Custom Role') as job_title,
                CASE WHEN a.custom_role != '' OR j.id IS NULL THEN 'CUSTOM' ELSE j.job_code END as job_code,
                COALESCE(j.department, 'Client / Marketing') as department,
                COALESCE(j.location, a.current_location, '') as job_location,
@@ -2838,7 +2848,7 @@ async function handleAPI(req, res, url) {
       }
       if (applicationId) {
         const app = await db.prepare(`
-          SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
+          SELECT ${APP_LIST_COLS_SQL}, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
                  COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as effective_jd
           FROM applications a LEFT JOIN jobs j ON j.id = a.job_id WHERE a.id = ?
         `).get(applicationId);
@@ -2940,7 +2950,7 @@ async function handleAPI(req, res, url) {
         };
       } else if (ctx.applicationId) {
         const app = await db.prepare(`
-          SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
+          SELECT ${APP_LIST_COLS_SQL}, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
                  COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as effective_jd
           FROM applications a LEFT JOIN jobs j ON j.id = a.job_id WHERE a.id = ?
         `).get(ctx.applicationId);
@@ -3119,7 +3129,7 @@ async function handleAPI(req, res, url) {
 
       if (applicationId) {
         const app = await db.prepare(`
-          SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
+          SELECT ${APP_LIST_COLS_SQL}, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
                  COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as effective_jd
           FROM applications a
           LEFT JOIN jobs j ON j.id = a.job_id
