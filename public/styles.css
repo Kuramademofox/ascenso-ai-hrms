@@ -963,8 +963,14 @@ html[data-theme="mila"] .theme-chip.active {
   overflow-x: hidden;
 }
 @media (max-width: 720px) {
-  .drawer-topbar { padding: 0 12px; }
+  .drawer-topbar { padding: 8px 12px; height: auto; min-height: 54px; flex-wrap: wrap; gap: 8px; }
+  .drawer-topbar-left { min-width: 0; }
+  .drawer-top-title { font-size: 0.92rem; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .drawer-shell .admin-main { padding: 16px 12px 44px; }
+}
+@media (max-width: 640px) {
+  .topbar-tz-pill { font-size: 0.66rem; padding: 4px 8px; gap: 5px; }
+  .drawer-topbar .btn-sm { padding: 6px 10px; font-size: 0.74rem; }
 }
 @media (max-width: 720px) {
   .form-row, .form-row-3, .form-row-leave, .footer-grid { grid-template-columns: minmax(0, 1fr); }

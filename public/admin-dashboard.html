@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,500,0,0&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229s" />
+  <link rel="stylesheet" href="/styles.css?v=20261229t" />
   <style>
     body { background: #f2f2f7; }
     .sidebar {
@@ -47,12 +47,25 @@
     .security-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
 
     .cand-card {
-      background: #fff; border: 1.5px solid rgba(79,70,229,0.14); border-radius: var(--radius-md);
-      padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow-sm);
+      background: #fff; border: 1px solid rgba(0,0,0,0.06); border-radius: var(--radius-md);
+      padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.04);
     }
     .cand-card-head {
-      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
-      flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #eef2ff;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      flex-wrap: wrap;
+    }
+    .cand-assign-select {
+      width: auto; min-width: 195px; padding: 6px 10px; font-size: 0.78rem; flex-shrink: 0;
+    }
+    .cand-actions-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid #efeff4;
+    }
+    @media (max-width: 720px) {
+      .cand-card { padding: 14px; }
+      .cand-card-head { flex-direction: column; align-items: stretch; gap: 10px; }
+      .cand-assign-select { width: 100%; min-width: 0; }
+      .cand-actions-bar .btn { font-size: 0.74rem; padding: 6px 10px; }
     }
     .cand-fields-grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 10px;
@@ -273,7 +286,6 @@
         <div class="page-head">
           <div>
             <h1>Candidate Profiles &amp; Assignments</h1>
-            <p>Manage full candidate details (address, education, experience, job titles, encrypted SSN, visa). Assign to recruiters — recruiters view read-only.</p>
           </div>
           <button type="button" class="btn btn-orange" id="newCandidateBtn">+ Add Candidate</button>
         </div>
@@ -896,32 +908,33 @@
         const isOpen = expandedCandIds.has(c.id);
         const ssnDisplay = c.ssn ? (isRev ? c.ssn : (c.ssn_masked || '***-**-****')) : '';
         return `
-        <article class="cand-card" style="padding:14px 16px;margin-bottom:10px;">
-          <div class="cand-card-head" style="padding-bottom:${isOpen ? '12px' : '0'};margin-bottom:${isOpen ? '12px' : '0'};border-bottom:${isOpen ? '1px solid #eef2ff' : 'none'};align-items:center;">
-            <div style="min-width:0;">
+        <article class="cand-card">
+          <div class="cand-card-head">
+            <div style="min-width:0;flex:1;">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <h3 style="margin:0;color:var(--indigo-950);font-size:0.98rem;">${Ascenso.escapeHtml(c.full_name)}</h3>
+                <h3 style="margin:0;color:var(--indigo-950);font-size:1rem;">${Ascenso.escapeHtml(c.full_name)}</h3>
                 <button type="button" class="copy-mini-btn" onclick="copyCandField(${c.id}, 'full_name', 'Name')">Copy</button>
                 ${c.visa_status ? `<span class="badge badge-blue">${Ascenso.escapeHtml(c.visa_status)}</span>` : ''}
                 ${c.assigned_recruiter_name
                   ? `<span class="badge badge-green">${Ascenso.escapeHtml(c.assigned_recruiter_name)}</span>`
                   : '<span class="badge badge-amber">Unassigned</span>'}
               </div>
-              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;">${Ascenso.escapeHtml(c.email)}${c.city || c.state ? ' &bull; ' + Ascenso.escapeHtml([c.city, c.state].filter(Boolean).join(', ')) : ''}</div>
+              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;word-break:break-word;">${Ascenso.escapeHtml(c.email)}${c.city || c.state ? ' &bull; ' + Ascenso.escapeHtml([c.city, c.state].filter(Boolean).join(', ')) : ''}</div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <select class="form-select" style="width:auto;min-width:155px;padding:5px 8px;font-size:0.76rem;" aria-label="Assign Recruiter" onchange="assignCandidateRecruiter(${c.id}, this.value)">${recOpts(c.assigned_recruiter_id)}</select>
-              ${c.latest_resume_app_id
-                ? `<a class="btn btn-blue btn-sm" href="/api/applications/${c.latest_resume_app_id}/resume" title="Download ${Ascenso.escapeHtml(c.latest_resume_name || 'latest resume')}">Download Resume</a>
-                   ${Number(c.resume_count || 0) > 1 ? `<button type="button" class="btn btn-outline-dark btn-sm" onclick="openCandidateResumes(${c.id})">All Resumes (${c.resume_count})</button>` : `<button type="button" class="btn btn-outline-dark btn-sm" onclick="viewAdminSubResume(${c.latest_resume_app_id})">Preview</button>`}`
-                : `<span class="badge badge-slate" style="font-size:0.68rem;">No Resume</span>`}
-              <button type="button" class="btn btn-outline-dark btn-sm" onclick="toggleExpandCand(${c.id})">${isOpen ? 'Hide Details' : 'Details &amp; Copy'}</button>
-              <button type="button" class="btn btn-outline-dark btn-sm" onclick="copyAllCandidate(${c.id})">Copy All</button>
-              <button type="button" class="btn btn-blue btn-sm" onclick="openCandidateModal(${c.id})">Edit</button>
-              <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteCandidate(${c.id})">Delete</button>
-            </div>
+            <select class="form-select cand-assign-select" aria-label="Assign Recruiter" onchange="assignCandidateRecruiter(${c.id}, this.value)">${recOpts(c.assigned_recruiter_id)}</select>
           </div>
-          ${isOpen ? `<div class="cand-fields-grid">
+          <div class="cand-actions-bar">
+            ${c.latest_resume_app_id
+              ? `<a class="btn btn-blue btn-sm" href="/api/applications/${c.latest_resume_app_id}/resume" title="Download ${Ascenso.escapeHtml(c.latest_resume_name || 'latest resume')}">Download Resume</a>
+                 ${Number(c.resume_count || 0) > 1 ? `<button type="button" class="btn btn-outline-dark btn-sm" onclick="openCandidateResumes(${c.id})">All Resumes (${c.resume_count})</button>` : `<button type="button" class="btn btn-outline-dark btn-sm" onclick="viewAdminSubResume(${c.latest_resume_app_id})">Preview</button>`}`
+              : `<span class="badge badge-slate" style="font-size:0.68rem;">No Resume</span>`}
+            <button type="button" class="btn btn-outline-dark btn-sm" onclick="toggleExpandCand(${c.id})">${isOpen ? 'Hide Details' : 'Details &amp; Copy'}</button>
+            <button type="button" class="btn btn-outline-dark btn-sm" onclick="copyAllCandidate(${c.id})">Copy All</button>
+            <button type="button" class="btn btn-blue btn-sm" onclick="openCandidateModal(${c.id})">Edit</button>
+            <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteCandidate(${c.id})">Delete</button>
+            <button type="button" class="btn btn-orange btn-sm" onclick="openCandidateStudio(${c.id})">Interview Studio</button>
+          </div>
+          ${isOpen ? `<div class="cand-fields-grid" style="margin-top:14px;padding-top:14px;border-top:1px solid #efeff4;">
             ${candFieldBox(c.id, 'email', 'Email', c.email)}
             ${candFieldBox(c.id, 'phone', 'Phone', c.phone)}
             ${candFieldBox(c.id, 'visa_status', 'Visa Status', c.visa_status)}
@@ -954,6 +967,22 @@
       if (expandedCandIds.has(id)) expandedCandIds.delete(id);
       else expandedCandIds.add(id);
       renderAdminCandidates();
+    };
+
+    window.openCandidateStudio = function (candId) {
+      const c = candidatesCache.find((x) => x.id === candId);
+      switchView('mock-interviews');
+      setTimeout(() => {
+        if (c) {
+          const nm = document.getElementById('aiCandName');
+          const em = document.getElementById('aiCandEmail');
+          if (nm) nm.value = c.full_name || '';
+          if (em) em.value = c.email || '';
+          const form = document.getElementById('aiAssignForm');
+          if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          Ascenso.showToast(`Selected ${c.full_name} in Interview Studio`, 'success');
+        }
+      }, 120);
     };
 
     window.openCandidateResumes = async function (candId) {
