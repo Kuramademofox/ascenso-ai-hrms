@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,500,0,0&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229u" />
+  <link rel="stylesheet" href="/styles.css?v=20261229v" />
   <style>
     body { background: #f2f2f7; }
     .sidebar {
@@ -919,9 +919,9 @@
           <td>${Ascenso.escapeHtml(j.experience_label)}</td>
           <td><span class="badge ${Ascenso.statusBadgeClass(j.status)}">${Ascenso.escapeHtml(j.status)}</span></td>
           <td>
-            <div style="display:flex;gap:6px;">
-              <button class="btn btn-outline-dark btn-sm" onclick="toggleJob(${j.id}, '${j.status === 'Open' ? 'Closed' : 'Open'}')">${j.status === 'Open' ? 'Close' : 'Reopen'}</button>
-              <button class="btn btn-danger-outline btn-sm" onclick="deleteJob(${j.id})">Delete</button>
+            <div class="cand-icon-strip">
+              <button type="button" class="cand-icon-btn ${j.status === 'Open' ? 'sched' : 'dl'}" onclick="toggleJob(${j.id}, '${j.status === 'Open' ? 'Closed' : 'Open'}')" aria-label="${j.status === 'Open' ? 'Close Role' : 'Reopen Role'}"><span class="material-symbols-rounded">${j.status === 'Open' ? 'lock' : 'lock_open'}</span><span class="ico-label">${j.status === 'Open' ? 'Close' : 'Reopen'}</span></button>
+              <button type="button" class="cand-icon-btn danger" onclick="deleteJob(${j.id})" aria-label="Delete"><span class="material-symbols-rounded">delete</span><span class="ico-label">Delete</span></button>
             </div>
           </td>
         </tr>
@@ -985,11 +985,11 @@
           <td><span class="badge ${u.two_fa_enabled ? 'badge-green' : 'badge-slate'}">${u.two_fa_enabled ? 'On' : 'Off'}</span></td>
           <td>${Ascenso.formatDate(u.created_at)}</td>
           <td>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn btn-blue btn-sm" onclick="openEditUserModal(${u.id})">Edit</button>
+            <div class="cand-icon-strip">
+              <button type="button" class="cand-icon-btn edit" onclick="openEditUserModal(${u.id})" aria-label="Edit User"><span class="material-symbols-rounded">edit</span><span class="ico-label">Edit</span></button>
               ${u.id !== authState.user.id
-                ? `<button class="btn btn-danger-outline btn-sm" onclick="deleteUser(${u.id})">Delete</button>`
-                : '<span style="font-size:0.74rem;color:var(--text-muted);align-self:center;">You</span>'}
+                ? `<button type="button" class="cand-icon-btn danger" onclick="deleteUser(${u.id})" aria-label="Delete User"><span class="material-symbols-rounded">delete</span><span class="ico-label">Delete</span></button>`
+                : '<span style="font-size:0.74rem;color:var(--text-muted);align-self:center;padding-left:4px;">You</span>'}
             </div>
           </td>
         </tr>
@@ -1378,10 +1378,10 @@
           </td>
           <td><span class="badge ${r.approval_status === 'Approved' ? 'badge-green' : (r.approval_status === 'Pending' ? 'badge-amber' : 'badge-red')}">${Ascenso.escapeHtml(r.approval_status || 'Approved')}</span></td>
           <td>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <a class="btn btn-outline-dark btn-sm" href="/admin-recruiter-submissions.html?recruiter=${r.id}">Submissions &rarr;</a>
-              <button type="button" class="btn btn-outline-dark btn-sm" onclick="switchView('candidates');document.getElementById('adminCandRecFilter').value='${r.id}';renderAdminCandidates();">Assigned</button>
-              <button type="button" class="btn btn-blue btn-sm" onclick="openEditUserModal(${r.id})">Edit</button>
+            <div class="cand-icon-strip">
+              <a class="cand-icon-btn folder" href="/admin-recruiter-submissions.html?recruiter=${r.id}" aria-label="Submissions"><span class="material-symbols-rounded">folder_open</span><span class="ico-label">Submissions</span></a>
+              <button type="button" class="cand-icon-btn details" onclick="switchView('candidates');document.getElementById('adminCandRecFilter').value='${r.id}';renderAdminCandidates();" aria-label="Assigned Candidates"><span class="material-symbols-rounded">badge</span><span class="ico-label">Assigned</span></button>
+              <button type="button" class="cand-icon-btn edit" onclick="openEditUserModal(${r.id})" aria-label="Edit Recruiter"><span class="material-symbols-rounded">edit</span><span class="ico-label">Edit</span></button>
             </div>
           </td>
         </tr>
@@ -1436,16 +1436,16 @@
           <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
           <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
           <td>${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
-          <td><button class="btn btn-outline-dark btn-sm" onclick="viewAdminSubJd(${a.id})">View JD</button></td>
+          <td><button type="button" class="cand-icon-btn jd" onclick="viewAdminSubJd(${a.id})" aria-label="View JD"><span class="material-symbols-rounded">description</span><span class="ico-label">JD</span></button></td>
           <td>
             <select class="form-select" style="padding:4px 8px;font-size:0.76rem;width:auto;" onchange="adminUpdateSubStatus(${a.id}, this.value)">
               ${['Applied','Shortlisted','Interview','Offered','Rejected'].map((st) => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
             </select>
           </td>
           <td>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn btn-blue btn-sm" onclick="viewAdminSubResume(${a.id})">Resume</button>
-              <button class="btn btn-danger-outline btn-sm" onclick="deleteAdminSub(${a.id})">Delete</button>
+            <div class="cand-icon-strip">
+              <button type="button" class="cand-icon-btn folder" onclick="viewAdminSubResume(${a.id})" aria-label="Preview Resume"><span class="material-symbols-rounded">visibility</span><span class="ico-label">Resume</span></button>
+              <button type="button" class="cand-icon-btn danger" onclick="deleteAdminSub(${a.id})" aria-label="Delete Submission"><span class="material-symbols-rounded">delete</span><span class="ico-label">Delete</span></button>
             </div>
           </td>
         </tr>

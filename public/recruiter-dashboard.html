@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,500,0,0&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229u" />
+  <link rel="stylesheet" href="/styles.css?v=20261229v" />
   <style>
     body { background: #f2f2f7; }
     .sidebar {
@@ -935,13 +935,13 @@
                 <td><strong>${Ascenso.escapeHtml(a.job_title)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(a.job_code)}</div></td>
                 <td><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
                 <td style="font-size:0.82rem;">${Ascenso.escapeHtml(a.current_location || a.job_location || '—')}</td>
-                <td><button type="button" class="btn btn-outline-dark btn-sm" onclick="viewRecruiterJd(${a.id})">View JD</button></td>
+                <td><button type="button" class="cand-icon-btn jd" onclick="viewRecruiterJd(${a.id})" aria-label="View JD"><span class="material-symbols-rounded">description</span><span class="ico-label">JD</span></button></td>
                 <td><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
                 <td>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button class="btn btn-outline-dark btn-sm" onclick="viewApplicantResume(${a.id})">View Resume</button>
-                    <button class="btn btn-blue btn-sm" onclick="openScheduleModal(${a.id}, '${Ascenso.escapeHtml(a.full_name).replace(/'/g, '')}')">Schedule</button>
-                    <button class="btn btn-danger-outline btn-sm" onclick="deleteApplication(${a.id})">Delete</button>
+                  <div class="cand-icon-strip">
+                    <button type="button" class="cand-icon-btn folder" onclick="viewApplicantResume(${a.id})" aria-label="View Resume"><span class="material-symbols-rounded">visibility</span><span class="ico-label">Resume</span></button>
+                    <button type="button" class="cand-icon-btn sched" onclick="openScheduleModal(${a.id}, '${Ascenso.escapeHtml(a.full_name).replace(/'/g, '')}')" aria-label="Schedule Interview"><span class="material-symbols-rounded">event</span><span class="ico-label">Schedule</span></button>
+                    <button type="button" class="cand-icon-btn danger" onclick="deleteApplication(${a.id})" aria-label="Delete"><span class="material-symbols-rounded">delete</span><span class="ico-label">Delete</span></button>
                   </div>
                 </td>
               </tr>

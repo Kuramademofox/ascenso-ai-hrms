@@ -740,6 +740,92 @@ html[data-theme="mila"] .drawer-shell .side-btn.active {
   color: #cbd5e1;
   font-weight: 400;
 }
+/* ---------- Shared Animated Expanding Icon-Pills (Hybrid Dashboard Actions) ---------- */
+.cand-icon-strip {
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+}
+.cand-icon-btn {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 33px; padding: 0 9px;
+  border-radius: 999px; border: 1px solid transparent;
+  background: #f1f5f9; color: #475569;
+  cursor: pointer; text-decoration: none; overflow: hidden;
+  transition: background 0.22s ease, color 0.22s ease, border-color 0.22s ease, padding 0.26s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+}
+.cand-icon-btn .material-symbols-rounded {
+  font-size: 18px; line-height: 1; flex-shrink: 0;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cand-icon-btn .ico-label {
+  display: inline-block; max-width: 0; opacity: 0; margin-left: 0;
+  font-size: 0.73rem; font-weight: 700; white-space: nowrap; overflow: hidden;
+  transition: max-width 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, margin-left 0.26s ease;
+}
+.cand-icon-btn:hover, .cand-icon-btn:focus-visible {
+  padding: 0 12px; transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.09);
+}
+.cand-icon-btn:hover .ico-label, .cand-icon-btn:focus-visible .ico-label {
+  max-width: 110px; opacity: 1; margin-left: 5px;
+}
+.cand-icon-btn .ico-count { font-size: 0.68rem; font-weight: 800; line-height: 1; margin-left: 3px; }
+.cand-icon-btn.dl { background: #ecfdf5; color: #059669; border-color: #bbf7d0; }
+.cand-icon-btn.dl:hover { background: #059669; color: #fff; border-color: #059669; }
+.cand-icon-btn.dl:hover .material-symbols-rounded { transform: translateY(2px); }
+.cand-icon-btn.folder { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+.cand-icon-btn.folder:hover { background: #4338ca; color: #fff; border-color: #4338ca; }
+.cand-icon-btn.folder:hover .ico-count { color: #fde68a; }
+.cand-icon-btn.folder:hover .material-symbols-rounded { transform: scale(1.12) rotate(-6deg); }
+html[data-theme="mila"] .cand-icon-btn.folder { background: #fdf2f8; color: #b82c6f; border-color: #f5d0e2; }
+html[data-theme="mila"] .cand-icon-btn.folder:hover { background: #b82c6f; color: #fff; border-color: #b82c6f; }
+.cand-icon-btn.details { background: #f8fafc; color: #334155; border-color: #e2e8f0; }
+.cand-icon-btn.details:hover { background: #1e293b; color: #fff; border-color: #1e293b; }
+.cand-icon-btn.copyall { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.cand-icon-btn.copyall:hover { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+.cand-icon-btn.copyall:hover .material-symbols-rounded { transform: scale(1.14); }
+.cand-icon-btn.edit { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }
+.cand-icon-btn.edit:hover { background: #2563eb; color: #fff; border-color: #2563eb; }
+.cand-icon-btn.edit:hover .material-symbols-rounded { transform: rotate(-14deg) scale(1.1); }
+.cand-icon-btn.jd { background: #f0f9ff; color: #0284c7; border-color: #bae6fd; }
+.cand-icon-btn.jd:hover { background: #0284c7; color: #fff; border-color: #0284c7; }
+.cand-icon-btn.sched { background: #fefce8; color: #a16207; border-color: #fde68a; }
+.cand-icon-btn.sched:hover { background: #ca8a04; color: #fff; border-color: #ca8a04; }
+.cand-icon-btn.danger { background: #fff1f2; color: #e11d48; border-color: #fecdd3; }
+.cand-icon-btn.danger:hover { background: #e11d48; color: #fff; border-color: #e11d48; }
+.cand-icon-btn.danger:hover .material-symbols-rounded { animation: trashShake 0.35s ease; }
+@keyframes trashShake {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-12deg); }
+  75% { transform: rotate(12deg); }
+}
+.cand-icon-btn.studio {
+  background: linear-gradient(135deg, #fff7ed 0%, #ffe4e6 100%);
+  color: #ea580c; border-color: #fed7aa;
+}
+.cand-icon-btn.studio .material-symbols-rounded { animation: wavePulse 2.1s ease-in-out infinite; }
+.cand-icon-btn.studio:hover {
+  background: linear-gradient(135deg, #f97316 0%, #f43f5e 100%);
+  color: #fff; border-color: transparent;
+  box-shadow: 0 6px 18px rgba(244, 63, 94, 0.3);
+}
+@keyframes wavePulse {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.22); }
+}
+.cand-icon-btn.disabled {
+  background: #f4f4f5; color: #a1a1aa; border-color: #e4e4e7;
+  opacity: 0.72; cursor: default; pointer-events: none;
+}
+@media (max-width: 640px) {
+  .cand-icon-strip { flex-wrap: wrap; }
+  .cand-icon-btn { padding: 0 10px; }
+  .cand-icon-btn .ico-label { max-width: 90px; opacity: 1; margin-left: 4px; font-size: 0.7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cand-icon-btn, .cand-icon-btn .material-symbols-rounded { animation: none !important; transition: none !important; }
+}
+
 .anim-search-wrap {
   position: relative;
   display: flex;
