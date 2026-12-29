@@ -523,10 +523,9 @@ window.Ascenso = (function () {
   }
 
   function applyTheme(name) {
-    const allowed = new Set(['cream', 'mono', 'mila']);
-    const t = allowed.has(name) ? name : 'cream';
-    if (t === 'cream') document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', t);
+    const t = name === 'mila' ? 'mila' : 'vibrant';
+    if (t === 'vibrant') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', 'mila');
     try { localStorage.setItem('ascenso_theme', t); } catch {}
     document.querySelectorAll('.theme-chip').forEach((b) => {
       b.classList.toggle('active', b.dataset.themePick === t);
@@ -535,13 +534,12 @@ window.Ascenso = (function () {
 
   function mountThemeSwitcher(targetContainer) {
     if (!targetContainer || targetContainer.querySelector('.theme-switcher')) return;
-    const saved = (() => { try { return localStorage.getItem('ascenso_theme') || 'cream'; } catch { return 'cream'; } })();
+    const saved = (() => { try { return localStorage.getItem('ascenso_theme') === 'mila' ? 'mila' : 'vibrant'; } catch { return 'vibrant'; } })();
     const bar = document.createElement('div');
     bar.className = 'theme-switcher';
     bar.innerHTML = `
-      <button type="button" class="theme-chip" data-theme-pick="cream" title="Cream &amp; Black (Editorial Studio)"><span class="theme-dot" style="background:#f3efe6;"></span>Cream</button>
-      <button type="button" class="theme-chip" data-theme-pick="mono" title="Black &amp; White (Press)"><span class="theme-dot" style="background:#000000;"></span>B&amp;W</button>
-      <button type="button" class="theme-chip" data-theme-pick="mila" title="White, Purple &amp; Orange"><span class="theme-dot" style="background:#5b21b6;border-color:#ea580c;"></span>Mila</button>
+      <button type="button" class="theme-chip" data-theme-pick="vibrant" title="Vibrant Dashboard (Image 1)"><span class="theme-dot" style="background:linear-gradient(135deg,#581c87,#ec4899);"></span>Vibrant</button>
+      <button type="button" class="theme-chip" data-theme-pick="mila" title="Mila Editorial (Image 2)"><span class="theme-dot" style="background:linear-gradient(135deg,#b82c6f,#f45b3e);"></span>Mila</button>
     `;
     targetContainer.prepend(bar);
     bar.querySelectorAll('.theme-chip').forEach((btn) => {
@@ -550,8 +548,8 @@ window.Ascenso = (function () {
     applyTheme(saved);
   }
 
-  // Apply persisted theme immediately on script load
-  try { applyTheme(localStorage.getItem('ascenso_theme') || 'cream'); } catch {}
+  // Apply persisted theme immediately on script load (defaults to Vibrant — auto-migrates old cream/mono)
+  try { applyTheme(localStorage.getItem('ascenso_theme') === 'mila' ? 'mila' : 'vibrant'); } catch {}
 
   function initSlidingMenu(storageKey = 'ascenso_drawer_open') {
     const shell = document.querySelector('.admin-shell.drawer-shell');
