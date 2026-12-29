@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..700,0..1,-50..200&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/ai-interview.css?v=20261229y" />
+  <link rel="stylesheet" href="/ai-interview.css?v=20261229z" />
 </head>
 <body>
   <div class="studio-shell">
@@ -229,6 +229,7 @@
         S.analyser = null;
         S.gainNode = null;
         if (!keepCam && S.camStream) { S.camStream.getTracks().forEach((t) => t.stop()); S.camStream = null; }
+        if (S.classicRec) { try { S.classicRec.stop(); } catch {} S.classicRec = null; }
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
       }
 
@@ -1009,64 +1010,152 @@
           const qs = S.classic.questions || [];
           const q = qs[S.qIdx];
           const ev = S.currentEval;
+          const pct = Math.round(((S.qIdx + (ev ? 1 : 0)) / Math.max(1, qs.length)) * 100);
+          const stopClassicMic = () => {
+            if (S.classicRec) { try { S.classicRec.stop(); } catch {} S.classicRec = null; }
+            try { window.speechSynthesis?.cancel(); } catch {}
+          };
+          const speakQuestion = () => {
+            try {
+              window.speechSynthesis?.cancel();
+              const u = new SpeechSynthesisUtterance(q.prompt);
+              u.rate = 0.98;
+              window.speechSynthesis?.speak(u);
+            } catch {}
+          };
           root.innerHTML = `
-            <div class="st-report">
-              <div class="st-report-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
-                  <div>
-                    <span class="st-pill live">Question ${S.qIdx + 1} / ${qs.length} &middot; ${esc(q.category)}</span>
-                    <h2 style="margin-top:10px;font-size:1.25rem;line-height:1.45;">${esc(q.prompt)}</h2>
-                    <p style="font-size:0.82rem;color:var(--st-sub);margin-top:6px;">Tip: ${esc(q.tip)}</p>
-                  </div>
-                  <button type="button" class="st-btn" id="classicExitBtn">Exit</button>
+            <div class="st-qa-wrap">
+              <div class="st-qa-top">
+                <div class="st-qa-progress-info">
+                  <span class="st-qa-step-txt">Question ${S.qIdx + 1} of ${qs.length}</span>
+                  <div class="st-qa-bar"><i style="width:${Math.max(10, pct)}%;"></i></div>
                 </div>
+                <button type="button" class="st-btn" id="classicExitBtn" style="padding:7px 14px;font-size:0.78rem;">${msIcon('close')}<span>Exit</span></button>
+              </div>
+
+              <div class="st-qa-card">
+                <div class="st-qa-head">
+                  <div class="st-qa-interviewer">
+                    <div class="st-qa-avatar">A</div>
+                    <div class="st-qa-who">
+                      <strong>Ascenso AI</strong>
+                      <span>${esc(q.category)}</span>
+                    </div>
+                  </div>
+                  <button type="button" class="st-btn" id="classicReplayBtn" style="padding:7px 13px;font-size:0.76rem;" title="Read question aloud">${msIcon('volume_up')}<span>Read aloud</span></button>
+                </div>
+
+                <h2 class="st-qa-question">${esc(q.prompt)}</h2>
+
+                <div class="st-qa-tip">
+                  ${msIcon('lightbulb')}
+                  <span><strong>Tip:</strong> ${esc(q.tip)}</span>
+                </div>
+
                 ${!ev ? `
-                  <textarea id="classicAnsBox" class="st-textarea" style="min-height:150px;" placeholder="Speak with Mic or type your answer (50–150 words, STAR method)..."></textarea>
-                  <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
-                    <button type="button" class="st-btn st-btn-primary" id="classicSubBtn">Submit &amp; Score</button>
-                    ${SpeechRec ? `<button type="button" class="st-btn" id="classicMicBtn">${msIcon('mic')}Speak</button>` : ''}
-                    <button type="button" class="st-btn" id="classicSkipBtn">Skip</button>
+                  <div class="st-qa-composer">
+                    <textarea id="classicAnsBox" class="st-qa-textarea" placeholder="Write your answer here, or tap Speak to answer with your microphone..."></textarea>
+                    <div class="st-qa-composer-foot">
+                      <span class="st-qa-wc" id="classicWordCount">0 words &middot; aim for 50–150</span>
+                      <span style="font-size:0.72rem;color:var(--st-sub);font-weight:600;">STAR method works best</span>
+                    </div>
+                  </div>
+
+                  <div class="st-qa-actions">
+                    <div class="st-qa-actions-left">
+                      ${SpeechRec ? `<button type="button" class="st-btn st-qa-mic-btn" id="classicMicBtn">${msIcon('mic')}<span>Speak</span></button>` : ''}
+                      <button type="button" class="st-btn" id="classicSkipBtn" style="border-color:transparent;background:transparent;color:var(--st-sub);">Skip question</button>
+                    </div>
+                    <button type="button" class="st-btn st-btn-primary" id="classicSubBtn" style="padding:11px 22px;font-size:0.86rem;"><span>Submit Answer</span>${msIcon('arrow_forward')}</button>
                   </div>
                 ` : `
-                  <div style="background:#f8f8fa;border:1px solid #e4e4e7;border-radius:14px;padding:16px;margin-top:12px;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-                      <strong style="font-size:1.1rem;color:var(--st-berry);">Score: ${ev.score}/100</strong>
-                      <button type="button" class="st-btn st-btn-primary" id="classicNextBtn">${S.qIdx + 1 < qs.length ? 'Next Question' : 'Finish &amp; Save Report'}${msIcon('arrow_forward')}</button>
+                  <div class="st-qa-feedback">
+                    <div class="st-qa-fb-head">
+                      <div class="st-qa-score-badge">
+                        <div class="st-qa-score-ring" style="--p:${ev.score};"><span>${ev.score}</span></div>
+                        <div>
+                          <strong style="display:block;font-size:1.02rem;color:var(--st-text);">Answer scored ${ev.score}/100</strong>
+                          <span style="font-size:0.78rem;color:var(--st-sub);">${ev.wordCount || 0} words &middot; ${ev.score >= 70 ? 'Strong response' : (ev.score >= 45 ? 'Solid start' : 'Room to expand')}</span>
+                        </div>
+                      </div>
+                      <button type="button" class="st-btn st-btn-primary" id="classicNextBtn" style="padding:10px 20px;"><span>${S.qIdx + 1 < qs.length ? 'Next Question' : 'View Scorecard'}</span>${msIcon('arrow_forward')}</button>
                     </div>
-                    ${ev.strengths.length ? `<p style="font-size:0.84rem;color:#15803d;margin-top:8px;">${ev.strengths.map(esc).join(' ')}</p>` : ''}
-                    ${ev.improvements.length ? `<p style="font-size:0.84rem;color:#b45309;margin-top:6px;">${ev.improvements.map(esc).join(' ')}</p>` : ''}
+                    ${(ev.strengths.length || ev.improvements.length) ? `
+                      <div class="st-qa-fb-grid">
+                        ${ev.strengths.length ? `<div class="st-qa-fb-box good"><strong>What went well</strong>${ev.strengths.map(esc).join(' ')}</div>` : ''}
+                        ${ev.improvements.length ? `<div class="st-qa-fb-box warn"><strong>How to sharpen it</strong>${ev.improvements.map(esc).join(' ')}</div>` : ''}
+                      </div>` : ''}
                   </div>
                 `}
               </div>
             </div>
           `;
-          document.getElementById('classicExitBtn').addEventListener('click', () => { S.phase = 'lobby'; render(); });
+          document.getElementById('classicExitBtn').addEventListener('click', () => { stopClassicMic(); S.phase = 'lobby'; render(); });
+          document.getElementById('classicReplayBtn').addEventListener('click', speakQuestion);
           if (!ev) {
-            try { window.speechSynthesis?.cancel(); const u = new SpeechSynthesisUtterance(q.prompt); window.speechSynthesis?.speak(u); } catch {}
+            speakQuestion();
+            const box = document.getElementById('classicAnsBox');
+            const wcEl = document.getElementById('classicWordCount');
+            const updateWc = () => {
+              if (!box || !wcEl) return;
+              const wc = box.value.trim() ? box.value.trim().split(/\s+/).length : 0;
+              wcEl.textContent = `${wc} ${wc === 1 ? 'word' : 'words'} · aim for 50–150`;
+              wcEl.classList.toggle('good', wc >= 40);
+            };
+            box?.addEventListener('input', updateWc);
+
             const sendAns = async (ans) => {
+              stopClassicMic();
+              const subBtn = document.getElementById('classicSubBtn');
+              const skipBtn = document.getElementById('classicSkipBtn');
+              if (subBtn) { subBtn.disabled = true; subBtn.innerHTML = `${msIcon('hourglass_top')}<span>Scoring...</span>`; }
+              if (skipBtn) skipBtn.disabled = true;
               const r = await Ascenso.api('/api/mock-interview/evaluate-answer', { method: 'POST', body: { question: q, answer: ans, jdKeywords: S.classic.jdKeywords, mockInterviewId: S.form.mockInterviewId, inviteToken } });
               S.answers.push({ questionId: q.id, answer: ans });
               S.currentEval = r.evaluation;
               render();
             };
-            document.getElementById('classicSubBtn').addEventListener('click', () => sendAns(document.getElementById('classicAnsBox').value.trim()));
+            document.getElementById('classicSubBtn').addEventListener('click', () => sendAns(box.value.trim()));
             document.getElementById('classicSkipBtn').addEventListener('click', () => sendAns(''));
             const mb = document.getElementById('classicMicBtn');
             if (mb && SpeechRec) {
-              let rec = null;
               mb.addEventListener('click', () => {
-                if (rec) { try { rec.stop(); } catch {} rec = null; mb.innerHTML = `${msIcon('mic')}Speak`; return; }
-                rec = new SpeechRec(); rec.lang = 'en-IN'; rec.continuous = true; rec.interimResults = true;
-                const box = document.getElementById('classicAnsBox');
+                if (S.classicRec) {
+                  try { S.classicRec.stop(); } catch {}
+                  S.classicRec = null;
+                  mb.classList.remove('recording');
+                  mb.innerHTML = `${msIcon('mic')}<span>Speak</span>`;
+                  return;
+                }
+                try { window.speechSynthesis?.cancel(); } catch {}
+                const rec = new SpeechRec();
+                rec.lang = 'en-IN'; rec.continuous = true; rec.interimResults = true;
                 const base = box.value.trim();
-                rec.onresult = (e) => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' '; box.value = `${base ? base + ' ' : ''}${t.trim()}`; };
-                mb.innerHTML = `${msIcon('stop_circle')}Stop Mic`;
+                rec.onresult = (e) => {
+                  let t = '';
+                  for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
+                  box.value = `${base ? base + ' ' : ''}${t.trim()}`;
+                  updateWc();
+                };
+                rec.onend = () => {
+                  if (S.classicRec === rec) {
+                    S.classicRec = null;
+                    const cur = document.getElementById('classicMicBtn');
+                    if (cur) { cur.classList.remove('recording'); cur.innerHTML = `${msIcon('mic')}<span>Speak</span>`; }
+                  }
+                };
+                S.classicRec = rec;
+                mb.classList.add('recording');
+                mb.innerHTML = `${msIcon('stop_circle')}<span>Stop</span>`;
                 try { rec.start(); } catch {}
               });
             }
           } else {
             document.getElementById('classicNextBtn').addEventListener('click', async () => {
+              stopClassicMic();
               if (S.qIdx + 1 < qs.length) { S.qIdx += 1; S.currentEval = null; render(); return; }
+              const nextBtn = document.getElementById('classicNextBtn');
+              if (nextBtn) { nextBtn.disabled = true; nextBtn.innerHTML = `${msIcon('hourglass_top')}<span>Saving...</span>`; }
               const rep = await Ascenso.api('/api/mock-interview/complete', {
                 method: 'POST',
                 body: { ...S.classic, mockInterviewId: S.form.mockInterviewId, inviteToken, answers: S.answers, durationSeconds: Math.round((Date.now() - S.startedAt) / 1000) },
