@@ -203,20 +203,25 @@
           </div>
         </div>
 
-        <div class="card" style="margin-bottom:14px;padding:14px 16px;display:grid;gap:10px;">
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <div class="card" style="margin-bottom:16px;padding:14px 16px;display:grid;gap:10px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
               <button type="button" class="btn btn-blue btn-sm" id="appAllDaysBtn">All Days</button>
               <button type="button" class="btn btn-outline-dark btn-sm" id="appTodayEstBtn">Today (EST)</button>
               <button type="button" class="btn btn-outline-dark btn-sm" id="appYestEstBtn">Yesterday (EST)</button>
               <input type="date" id="appDateFilter" class="form-input" style="width:auto;padding:5px 10px;font-size:0.8rem;" title="Filter by EST submission date" />
             </div>
-            <span id="appCountLabel" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);"></span>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <span id="appCountLabel" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);margin-right:4px;"></span>
+              <button type="button" class="btn btn-blue btn-sm" id="appModeGroupedBtn">By Candidate</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="appModeFlatBtn">All Rows</button>
+            </div>
           </div>
           <input type="search" id="appSearchInput" class="form-input" placeholder="Search by company, candidate name, email, role, or location..." />
         </div>
 
-        <div class="table-wrap">
+        <div id="recAppsGroupedWrap" style="display:grid;gap:18px;"></div>
+        <div class="table-wrap" id="recAppsTableWrap" style="display:none;">
           <table style="min-width:680px;">
             <thead>
               <tr>
@@ -866,6 +871,9 @@
 
     let recPage = 1;
     const REC_PAGE_SIZE = 20;
+    let appViewMode = 'grouped';
+    const expandedAppGroups = new Set();
+
     function syncAppDatePills() {
       const dv = document.getElementById('appDateFilter')?.value || '';
       const todayKey = Ascenso.getEstDateKey();
@@ -879,7 +887,15 @@
       setBtn('appAllDaysBtn', !dv);
       setBtn('appTodayEstBtn', dv === todayKey);
       setBtn('appYestEstBtn', dv === yestKey);
+      setBtn('appModeGroupedBtn', appViewMode === 'grouped');
+      setBtn('appModeFlatBtn', appViewMode === 'flat');
     }
+
+    window.toggleAppGroup = function (gk) {
+      if (expandedAppGroups.has(gk)) expandedAppGroups.delete(gk);
+      else expandedAppGroups.add(gk);
+      renderAppsTable();
+    };
 
     function renderAppsTable() {
       syncAppDatePills();
@@ -893,16 +909,131 @@
           `${a.current_company || ''} ${a.full_name || ''} ${a.email || ''} ${a.job_title || ''} ${a.current_location || ''} ${a.job_location || ''} ${a.job_code || ''}`.toLowerCase().includes(q)
         );
       }
+
+      const countEl = document.getElementById('appCountLabel');
+      const groupedWrap = document.getElementById('recAppsGroupedWrap');
+      const tableWrap = document.getElementById('recAppsTableWrap');
+      const pag = document.getElementById('recPagination');
+
+      if (appViewMode === 'grouped') {
+        if (groupedWrap) groupedWrap.style.display = 'grid';
+        if (tableWrap) tableWrap.style.display = 'none';
+        if (pag) pag.innerHTML = '';
+
+        const uniqueCandCount = new Set(rows.map((a) => String(a.full_name || '').trim().toLowerCase())).size;
+        if (countEl) countEl.textContent = `${rows.length} submission${rows.length === 1 ? '' : 's'} · ${uniqueCandCount} candidate${uniqueCandCount === 1 ? '' : 's'}`;
+
+        if (!rows.length) {
+          groupedWrap.innerHTML = `<div class="card" style="text-align:center;color:var(--text-muted);padding:38px;">No matching applicants found. Click <strong>+ Add Applicant</strong> above to add one.</div>`;
+          return;
+        }
+
+        const dayGroups = new Map();
+        for (const a of rows) {
+          const dayKey = Ascenso.getEstDateKey(a.applied_at) || 'unknown';
+          if (!dayGroups.has(dayKey)) dayGroups.set(dayKey, []);
+          dayGroups.get(dayKey).push(a);
+        }
+        const sortedDays = [...dayGroups.keys()].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+
+        groupedWrap.innerHTML = sortedDays.map((dayKey) => {
+          const dayRows = dayGroups.get(dayKey);
+          const candMap = new Map();
+          for (const a of dayRows) {
+            const ckey = String(a.full_name || 'Candidate').trim().toLowerCase();
+            if (!candMap.has(ckey)) {
+              candMap.set(ckey, {
+                name: a.full_name || 'Candidate',
+                email: a.email || '',
+                registered: Boolean(a.candidate_registered),
+                items: [],
+              });
+            }
+            const g = candMap.get(ckey);
+            g.items.push(a);
+            if (a.candidate_registered) g.registered = true;
+          }
+          const candGroups = [...candMap.values()].sort((a, b) => b.items.length - a.items.length);
+
+          return `
+            <div style="display:grid;gap:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 6px;flex-wrap:wrap;">
+                <strong style="font-size:0.92rem;color:#1e1b4b;">${Ascenso.escapeHtml(Ascenso.formatEstDayHeading(dayKey))}</strong>
+                <span style="font-size:0.78rem;color:var(--text-muted);font-weight:600;">${dayRows.length} submitted &bull; ${candGroups.length} candidate${candGroups.length === 1 ? '' : 's'}</span>
+              </div>
+              ${candGroups.map((g) => {
+                const gk = `${dayKey}|${g.name.toLowerCase()}`;
+                const isOpen = expandedAppGroups.has(gk);
+                const avgAts = Math.round(g.items.reduce((s, x) => s + (Number(x.ats_score) || 0), 0) / g.items.length);
+                const latest = g.items[0];
+                const latestEst = Ascenso.formatEstDateTime(latest.applied_at);
+                const safeGk = gk.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                return `
+                  <article class="card" style="padding:18px 22px;border-radius:16px;display:grid;gap:14px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;cursor:pointer;" onclick="toggleAppGroup('${safeGk}')">
+                      <div style="min-width:0;flex:1;">
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                          <h3 style="margin:0;font-size:1.02rem;color:var(--indigo-950);">${Ascenso.escapeHtml(g.name)}</h3>
+                          <span class="material-symbols-rounded sync-dot-icon ${g.registered ? 'synced' : 'pending'}" title="${g.registered ? 'Synced to Candidate Portal' : 'Auto-links on Signup'}">${g.registered ? 'check_circle' : 'schedule'}</span>
+                          <span class="badge badge-blue" style="font-size:0.68rem;">${g.items.length} position${g.items.length === 1 ? '' : 's'}</span>
+                          <span class="badge ${avgAts >= 75 ? 'badge-green' : 'badge-amber'}" style="font-size:0.68rem;">Avg ATS ${avgAts}/100</span>
+                        </div>
+                        <div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;" class="clamp-1">
+                          ${Ascenso.escapeHtml(g.email)} &bull; Latest: ${Ascenso.escapeHtml(latest.job_title)}${latest.current_company ? ' @ ' + Ascenso.escapeHtml(latest.current_company) : ''} (${Ascenso.escapeHtml(latestEst.time)})
+                        </div>
+                      </div>
+                      <button type="button" class="btn ${isOpen ? 'btn-blue' : 'btn-outline-dark'} btn-sm" style="flex-shrink:0;" onclick="event.stopPropagation();toggleAppGroup('${safeGk}')">
+                        ${isOpen ? 'Hide Positions' : `View ${g.items.length} Position${g.items.length === 1 ? '' : 's'}`}
+                      </button>
+                    </div>
+                    ${isOpen ? `
+                      <div style="display:grid;gap:10px;padding-top:14px;border-top:1px solid #efeff4;">
+                        ${g.items.map((a) => {
+                          const est = Ascenso.formatEstDateTime(a.applied_at);
+                          const loc = (a.current_location || a.job_location || '').trim();
+                          const meta = [a.current_company || '', loc, est.time].filter(Boolean).join(' • ');
+                          return `
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;background:#f8f8fb;border:1px solid #ececf2;border-radius:12px;">
+                              <div style="min-width:0;flex:1;">
+                                <div style="font-weight:700;font-size:0.88rem;color:var(--text-primary);" class="clamp-2" title="${Ascenso.escapeHtml(a.job_title)}">${Ascenso.escapeHtml(a.job_title)}</div>
+                                <div style="font-size:0.74rem;color:var(--text-muted);margin-top:3px;">${Ascenso.escapeHtml(meta)}</div>
+                              </div>
+                              <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;flex-shrink:0;">
+                                <strong style="font-size:0.84rem;color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong>
+                                <span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span>
+                                <div class="cand-icon-strip">
+                                  <button type="button" class="cand-icon-btn jd" onclick="viewRecruiterJd(${a.id})" aria-label="View JD"><span class="material-symbols-rounded">description</span><span class="ico-label">JD</span></button>
+                                  <button type="button" class="cand-icon-btn folder" onclick="viewApplicantResume(${a.id})" aria-label="View Resume"><span class="material-symbols-rounded">visibility</span><span class="ico-label">Resume</span></button>
+                                  <button type="button" class="cand-icon-btn sched" onclick="openScheduleModal(${a.id}, '${Ascenso.escapeHtml(a.full_name).replace(/'/g, '')}')" aria-label="Schedule Interview"><span class="material-symbols-rounded">event</span><span class="ico-label">Schedule</span></button>
+                                  <button type="button" class="cand-icon-btn danger" onclick="deleteApplication(${a.id})" aria-label="Delete"><span class="material-symbols-rounded">delete</span><span class="ico-label">Delete</span></button>
+                                </div>
+                              </div>
+                            </div>
+                          `;
+                        }).join('')}
+                      </div>
+                    ` : ''}
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }).join('');
+        return;
+      }
+
+      if (groupedWrap) groupedWrap.style.display = 'none';
+      if (tableWrap) tableWrap.style.display = 'block';
+
       const totalPages = Math.max(1, Math.ceil(rows.length / REC_PAGE_SIZE));
       if (recPage > totalPages) recPage = totalPages;
       const start = (recPage - 1) * REC_PAGE_SIZE;
       const pageRows = rows.slice(start, start + REC_PAGE_SIZE);
-      const countEl = document.getElementById('appCountLabel');
       if (countEl) countEl.textContent = `${rows.length} candidate${rows.length === 1 ? '' : 's'}${df ? ' on ' + df + ' (EST)' : ''}`;
 
       if (!pageRows.length) {
         document.getElementById('recAppsBody').innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:32px;">No matching recruiter-added applicants found. Click <strong>+ Add Applicant</strong> above to add one.</td></tr>`;
-        document.getElementById('recPagination').innerHTML = '';
+        if (pag) pag.innerHTML = '';
         return;
       }
 
@@ -918,8 +1049,8 @@
         const dayTotalAll = rows.filter((x) => (Ascenso.getEstDateKey(x.applied_at) || 'unknown') === dayKey).length;
         return `
           <tr style="background:#eef2ff;">
-            <td colspan="6" style="padding:8px 14px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
-              <strong style="color:#1e1b4b;font-size:0.82rem;">${Ascenso.escapeHtml(Ascenso.formatEstDayHeading(dayKey))} &mdash; ${dayTotalAll} submitted</strong>
+            <td colspan="6" style="padding:10px 16px;border-top:2px solid #c7d2fe;border-bottom:1px solid #c7d2fe;">
+              <strong style="color:#1e1b4b;font-size:0.84rem;">${Ascenso.escapeHtml(Ascenso.formatEstDayHeading(dayKey))} &mdash; ${dayTotalAll} submitted</strong>
             </td>
           </tr>
           ${dayRows.map((a) => {
@@ -928,24 +1059,24 @@
             const subLine = [a.current_company || '', loc].filter(Boolean).join(' • ');
             return `
               <tr>
-                <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);">
+                <td style="font-size:0.78rem;white-space:nowrap;color:var(--text-secondary);padding:14px 16px;">
                   <strong>${Ascenso.escapeHtml(est.date)}</strong>
                   <div style="font-size:0.69rem;color:var(--text-muted);">${Ascenso.escapeHtml(est.time)}</div>
                 </td>
-                <td style="max-width:220px;">
+                <td style="max-width:220px;padding:14px 16px;">
                   <div style="display:flex;align-items:center;gap:2px;">
                     <strong class="clamp-1">${Ascenso.escapeHtml(a.full_name)}</strong>
                     <span class="material-symbols-rounded sync-dot-icon ${a.candidate_registered ? 'synced' : 'pending'}" title="${a.candidate_registered ? 'Synced to Candidate Portal' : 'Auto-links on Signup'}">${a.candidate_registered ? 'check_circle' : 'schedule'}</span>
                   </div>
                   <div class="clamp-1" style="font-size:0.72rem;color:var(--text-muted);" title="${Ascenso.escapeHtml(a.email + (a.phone && a.phone !== '—' ? ' • ' + a.phone : ''))}">${Ascenso.escapeHtml(a.email)}</div>
                 </td>
-                <td style="max-width:280px;">
+                <td style="max-width:280px;padding:14px 16px;">
                   <strong class="clamp-2" title="${Ascenso.escapeHtml(a.job_title)}">${Ascenso.escapeHtml(a.job_title)}</strong>
                   <div class="clamp-1" style="font-size:0.72rem;color:var(--text-muted);" title="${Ascenso.escapeHtml(subLine)}">${Ascenso.escapeHtml(subLine || '—')}</div>
                 </td>
-                <td style="white-space:nowrap;"><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
-                <td style="white-space:nowrap;"><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
-                <td style="white-space:nowrap;">
+                <td style="white-space:nowrap;padding:14px 16px;"><strong style="color:${a.ats_score >= 75 ? 'var(--green-700)' : 'var(--orange-text)'};">${a.ats_score}/100</strong></td>
+                <td style="white-space:nowrap;padding:14px 16px;"><span class="badge ${Ascenso.statusBadgeClass(a.status)}">${Ascenso.escapeHtml(a.status)}</span></td>
+                <td style="white-space:nowrap;padding:14px 16px;">
                   <div class="cand-icon-strip">
                     <button type="button" class="cand-icon-btn jd" onclick="viewRecruiterJd(${a.id})" aria-label="View JD"><span class="material-symbols-rounded">description</span><span class="ico-label">JD</span></button>
                     <button type="button" class="cand-icon-btn folder" onclick="viewApplicantResume(${a.id})" aria-label="View Resume"><span class="material-symbols-rounded">visibility</span><span class="ico-label">Resume</span></button>
@@ -958,13 +1089,14 @@
           }).join('')}
         `;
       }).join('');
-      const pag = document.getElementById('recPagination');
-      pag.innerHTML = totalPages > 1
+      if (pag) pag.innerHTML = totalPages > 1
         ? `<button type="button" class="btn btn-outline-dark btn-sm" ${recPage <= 1 ? 'disabled' : ''} onclick="recPage--;renderAppsTable()">&larr; Prev</button>
            <span style="font-size:0.8rem;font-weight:700;color:var(--text-secondary);">Page ${recPage} of ${totalPages}</span>
            <button type="button" class="btn btn-outline-dark btn-sm" ${recPage >= totalPages ? 'disabled' : ''} onclick="recPage++;renderAppsTable()">Next &rarr;</button>`
         : '';
     }
+    document.getElementById('appModeGroupedBtn').addEventListener('click', () => { appViewMode = 'grouped'; renderAppsTable(); });
+    document.getElementById('appModeFlatBtn').addEventListener('click', () => { appViewMode = 'flat'; recPage = 1; renderAppsTable(); });
     document.getElementById('appStatusFilter').addEventListener('change', () => { recPage = 1; renderAppsTable(); });
     document.getElementById('appSearchInput').addEventListener('input', () => { recPage = 1; renderAppsTable(); });
     document.getElementById('appDateFilter').addEventListener('change', () => { recPage = 1; renderAppsTable(); });
