@@ -551,25 +551,66 @@ window.Ascenso = (function () {
   // Apply persisted theme immediately on script load (defaults to Vibrant — auto-migrates old cream/mono)
   try { applyTheme(localStorage.getItem('ascenso_theme') === 'mila' ? 'mila' : 'vibrant'); } catch {}
 
-  function initSlidingMenu(storageKey = 'ascenso_drawer_open') {
+  function initSlidingMenu() {
     const shell = document.querySelector('.admin-shell.drawer-shell');
     if (!shell) return;
+    const sidebar = shell.querySelector('.sidebar');
+    const toggleBtn = document.getElementById('menuToggleBtn');
+    const closeBtn = document.getElementById('drawerCloseBtn');
+    const backdrop = document.getElementById('drawerBackdrop');
     mountThemeSwitcher(shell.querySelector('.sidebar-bottom'));
-    const isDesktop = () => window.innerWidth > 960;
-    const setOpen = (open, persist = false) => {
-      shell.classList.toggle('menu-open', Boolean(open));
-      if (persist && isDesktop()) {
-        try { localStorage.setItem(storageKey, open ? '1' : '0'); } catch {}
-      }
-    };
-    const saved = (() => { try { return localStorage.getItem(storageKey); } catch { return null; } })();
-    setOpen(isDesktop() ? (saved !== '0') : false, false);
 
-    document.getElementById('menuToggleBtn')?.addEventListener('click', () => {
-      setOpen(!shell.classList.contains('menu-open'), true);
+    // Create invisible left-edge hover trigger strip on desktop
+    let edgeZone = shell.querySelector('.nav-hover-zone');
+    if (!edgeZone) {
+      edgeZone = document.createElement('div');
+      edgeZone.className = 'nav-hover-zone';
+      edgeZone.setAttribute('aria-hidden', 'true');
+      shell.prepend(edgeZone);
+    }
+
+    const isDesktop = () => window.innerWidth > 960;
+    let pinned = false;
+    let hideTimer = null;
+    const clearHide = () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } };
+    const setOpen = (open) => shell.classList.toggle('menu-open', Boolean(open));
+    const scheduleClose = () => {
+      if (pinned || !isDesktop()) return;
+      clearHide();
+      hideTimer = setTimeout(() => setOpen(false), 260);
+    };
+
+    // Start tucked away so the workspace gets 100% full width (NOT stuck to the left side!)
+    setOpen(false);
+
+    // Pop open smoothly when dragging/hovering cursor near the left edge, toggle button, or sidebar itself
+    [edgeZone, toggleBtn, sidebar].forEach((el) => {
+      if (!el) return;
+      el.addEventListener('pointerenter', () => {
+        if (!isDesktop()) return;
+        clearHide();
+        setOpen(true);
+      });
+      el.addEventListener('pointerleave', scheduleClose);
     });
-    document.getElementById('drawerCloseBtn')?.addEventListener('click', () => setOpen(false, true));
-    document.getElementById('drawerBackdrop')?.addEventListener('click', () => setOpen(false, false));
+
+    // Click button toggles pinned open/closed (works on both desktop & mobile)
+    toggleBtn?.addEventListener('click', () => {
+      clearHide();
+      const next = !shell.classList.contains('menu-open');
+      pinned = next;
+      setOpen(next);
+    });
+    closeBtn?.addEventListener('click', () => {
+      clearHide();
+      pinned = false;
+      setOpen(false);
+    });
+    backdrop?.addEventListener('click', () => {
+      clearHide();
+      pinned = false;
+      setOpen(false);
+    });
 
     shell.querySelectorAll('.side-btn[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -578,18 +619,19 @@ window.Ascenso = (function () {
           const clean = (btn.dataset.label || btn.textContent || '').replace(/\s+\d+$/, '').trim();
           titleEl.textContent = clean;
         }
-        if (!isDesktop()) setOpen(false, false);
+        if (!isDesktop() || !pinned) {
+          clearHide();
+          pinned = false;
+          setOpen(false);
+        }
       });
     });
 
-    window.addEventListener('resize', () => {
-      if (!isDesktop() && shell.classList.contains('menu-open')) {
-        // leave user control on mobile, just avoid awkward states
-      }
-    });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && shell.classList.contains('menu-open') && !isDesktop()) {
-        setOpen(false, false);
+      if (e.key === 'Escape' && shell.classList.contains('menu-open')) {
+        clearHide();
+        pinned = false;
+        setOpen(false);
       }
     });
   }
