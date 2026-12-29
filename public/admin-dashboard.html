@@ -77,18 +77,18 @@
     .cand-icon-strip {
       display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
     }
-    /* Recruiters Overview: stable, larger always-labeled buttons (zero hover width-jump!) */
+    /* Recruiters Overview: stable, larger always-labeled buttons + clean single-line candidate pills */
     .rec-act-strip {
-      display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 250px;
+      display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 132px;
     }
     .rec-act-btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      height: 36px; padding: 0 13px; border-radius: 999px;
-      border: 1px solid transparent; font-size: 0.78rem; font-weight: 700;
+      height: 34px; padding: 0 12px; border-radius: 999px;
+      border: 1px solid transparent; font-size: 0.77rem; font-weight: 700;
       text-decoration: none; cursor: pointer; white-space: nowrap; flex-shrink: 0;
       transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
     }
-    .rec-act-btn .material-symbols-rounded { font-size: 17px; line-height: 1; }
+    .rec-act-btn .material-symbols-rounded { font-size: 16px; line-height: 1; }
     .rec-act-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1); }
     .rec-act-btn.folder { background: #fdf2f8; color: #b82c6f; border-color: #f5d0e2; }
     .rec-act-btn.folder:hover { background: #b82c6f; color: #fff; border-color: #b82c6f; }
@@ -97,7 +97,32 @@
     .rec-act-btn.edit { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }
     .rec-act-btn.edit:hover { background: #2563eb; color: #fff; border-color: #2563eb; }
     .rec-hrms-btn {
-      min-height: 36px; padding: 7px 14px; font-size: 0.78rem; white-space: nowrap;
+      min-height: 34px; padding: 6px 13px; font-size: 0.76rem; white-space: nowrap;
+    }
+    .rec-pill-stack {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+    }
+    .rec-cand-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      font-size: 0.72rem; font-weight: 700; line-height: 1.2;
+      white-space: nowrap; text-decoration: none; border: 1px solid transparent;
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .rec-cand-pill:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(15, 23, 42, 0.08); }
+    .rec-cand-pill.assigned {
+      background: #eef2ff; color: #3730a3; border-color: #c7d2fe; cursor: pointer;
+    }
+    .rec-cand-pill.submitted {
+      background: #ecfdf5; color: #065f46; border-color: #a7f3d0; cursor: pointer;
+    }
+    .rec-cand-pill .pill-cnt {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 20px; height: 18px; padding: 0 5px; border-radius: 999px;
+      background: #059669; color: #fff; font-size: 0.66rem; font-weight: 800;
+    }
+    .rec-cand-pill.more {
+      background: #f1f5f9; color: #475569; border-color: #cbd5e1;
     }
     /* Animated Expanding Icon-Pills (Color-coded at rest, slide open to reveal label on hover!) */
     .cand-icon-btn {
@@ -470,9 +495,9 @@
           <input type="search" id="adminRecSearch" class="form-input" placeholder="Search recruiters by name, email, assigned candidate, or submitted candidate..." />
         </div>
         <div class="table-wrap">
-          <table style="min-width:980px;">
+          <table style="min-width:820px;">
             <thead>
-              <tr><th>Recruiter</th><th>Assigned Candidates</th><th>Submitted Candidates</th><th>Today (EST)</th><th>Total Submitted</th><th>HRMS Access</th><th>Status</th><th style="min-width:270px;">Actions</th></tr>
+              <tr><th>Recruiter</th><th>Assigned</th><th>Submitted (by candidate)</th><th>Today (EST)</th><th>Total</th><th>HRMS</th><th>Status</th><th>Actions</th></tr>
             </thead>
             <tbody id="adminRecruitersBody"></tbody>
           </table>
@@ -1351,6 +1376,10 @@
       return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
     }
 
+    function normCandKey(name) {
+      return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
     function renderAdminRecruitersTable() {
       const q = (document.getElementById('adminRecSearch')?.value || '').trim().toLowerCase();
       const todayEst = Ascenso.getEstDateKey();
@@ -1359,8 +1388,31 @@
         const assigned = candidatesCache.filter((c) => Number(c.assigned_recruiter_id) === Number(r.id));
         const subs = submissionsCache.filter((a) => Number(a.added_by_user_id) === Number(r.id));
         const todaySubs = subs.filter((a) => (a.est_date || Ascenso.getEstDateKey(a.applied_at)) === todayEst);
-        const uniqueSubNames = [...new Set(subs.map((a) => a.full_name).filter(Boolean))];
-        return { r, assigned, subs, todaySubs, uniqueSubNames };
+
+        // Build preferred display names from assigned profiles so typos like "AMULYAKAJA" merge cleanly
+        const assignedByKey = new Map();
+        assigned.forEach((c) => {
+          const k = normCandKey(c.full_name);
+          if (k) assignedByKey.set(k, c.full_name.trim());
+        });
+
+        // Deduplicate & count submissions per normalized candidate name (ignores case, spaces, punctuation)
+        const subMap = new Map();
+        subs.forEach((a) => {
+          const rawName = String(a.full_name || '').trim();
+          const k = normCandKey(rawName) || String(a.email || '').trim().toLowerCase();
+          if (!k) return;
+          if (!subMap.has(k)) {
+            subMap.set(k, {
+              name: assignedByKey.get(k) || rawName.replace(/\s+/g, ' '),
+              count: 0,
+            });
+          }
+          subMap.get(k).count += 1;
+        });
+        const groupedSubs = [...subMap.values()].sort((a, b) => b.count - a.count);
+
+        return { r, assigned, subs, todaySubs, groupedSubs };
       }).filter((x) => {
         if (!q) return true;
         const assignedNames = x.assigned.map((c) => `${c.full_name} ${c.email}`).join(' ');
@@ -1373,7 +1425,7 @@
         body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:26px;">No recruiters found. Click <strong>+ Add Recruiter</strong> to add one.</td></tr>';
         return;
       }
-      body.innerHTML = enriched.map(({ r, assigned, subs, todaySubs, uniqueSubNames }) => `
+      body.innerHTML = enriched.map(({ r, assigned, subs, todaySubs, groupedSubs }) => `
         <tr>
           <td>
             <strong>${Ascenso.escapeHtml(r.full_name)}</strong>
@@ -1381,19 +1433,19 @@
           </td>
           <td>
             ${assigned.length
-              ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${assigned.map((c) => `<span class="badge badge-blue" style="font-size:0.65rem;">${Ascenso.escapeHtml(c.full_name)}</span>`).join('')}</div>`
-              : '<span style="font-size:0.78rem;color:var(--text-muted);">None assigned</span>'}
+              ? `<div class="rec-pill-stack">${assigned.map((c) => `<button type="button" class="rec-cand-pill assigned" title="View assigned candidate profile" onclick="switchView('candidates');document.getElementById('adminCandRecFilter').value='${r.id}';renderAdminCandidates();">${Ascenso.escapeHtml(c.full_name)}</button>`).join('')}</div>`
+              : '<span style="font-size:0.76rem;color:var(--text-muted);">None</span>'}
           </td>
           <td>
-            ${uniqueSubNames.length
-              ? `<div style="display:flex;gap:4px;flex-wrap:wrap;max-width:260px;">
-                   ${uniqueSubNames.slice(0, 4).map((nm) => `<span class="badge badge-green" style="font-size:0.64rem;">${Ascenso.escapeHtml(nm)}</span>`).join('')}
-                   ${uniqueSubNames.length > 4 ? `<a class="badge badge-slate" style="font-size:0.64rem;text-decoration:none;" href="/admin-recruiter-submissions.html?recruiter=${r.id}">+${uniqueSubNames.length - 4} more</a>` : ''}
+            ${groupedSubs.length
+              ? `<div class="rec-pill-stack">
+                   ${groupedSubs.slice(0, 4).map((g) => `<a class="rec-cand-pill submitted" title="${g.count} submission(s) — click to view all" href="/admin-recruiter-submissions.html?recruiter=${r.id}"><span>${Ascenso.escapeHtml(g.name)}</span><span class="pill-cnt">${g.count}</span></a>`).join('')}
+                   ${groupedSubs.length > 4 ? `<a class="rec-cand-pill more" href="/admin-recruiter-submissions.html?recruiter=${r.id}">+${groupedSubs.length - 4} more</a>` : ''}
                  </div>`
-              : '<span style="font-size:0.78rem;color:var(--text-muted);">None submitted</span>'}
+              : '<span style="font-size:0.76rem;color:var(--text-muted);">None</span>'}
           </td>
-          <td><strong style="color:#4338ca;font-size:1rem;">${todaySubs.length}</strong><div style="font-size:0.66rem;color:var(--text-muted);">EST today</div></td>
-          <td><strong style="color:#0284c7;font-size:1rem;">${subs.length}</strong></td>
+          <td style="white-space:nowrap;"><strong style="color:#4338ca;font-size:1.02rem;">${todaySubs.length}</strong><div style="font-size:0.65rem;color:var(--text-muted);">EST today</div></td>
+          <td style="white-space:nowrap;"><strong style="color:#0284c7;font-size:1.02rem;">${subs.length}</strong></td>
           <td>
             <button type="button" class="btn ${r.hrms_access ? 'btn-blue' : 'btn-outline-dark'} rec-hrms-btn" onclick="toggleHrmsAccess(${r.id}, ${!r.hrms_access})">${r.hrms_access ? 'HRMS: ON' : 'Grant HRMS'}</button>
           </td>
@@ -1401,7 +1453,6 @@
           <td>
             <div class="rec-act-strip">
               <a class="rec-act-btn folder" href="/admin-recruiter-submissions.html?recruiter=${r.id}"><span class="material-symbols-rounded" aria-hidden="true">folder_open</span><span>Submissions</span></a>
-              <button type="button" class="rec-act-btn details" onclick="switchView('candidates');document.getElementById('adminCandRecFilter').value='${r.id}';renderAdminCandidates();"><span class="material-symbols-rounded" aria-hidden="true">badge</span><span>Assigned</span></button>
               <button type="button" class="rec-act-btn edit" onclick="openEditUserModal(${r.id})"><span class="material-symbols-rounded" aria-hidden="true">edit</span><span>Edit</span></button>
             </div>
           </td>
