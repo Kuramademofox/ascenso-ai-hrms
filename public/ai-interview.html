@@ -126,12 +126,56 @@
 
       function base64Pcm24kToFloat32(b64) {
         const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        const pcm = new Int16Array(bytes.buffer);
-        const out = new Float32Array(pcm.length);
-        for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 0x8000;
+        const len = bin.length - (bin.length % 2);
+        const buf = new ArrayBuffer(len);
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+        const view = new DataView(buf);
+        const out = new Float32Array(len / 2);
+        for (let i = 0; i < out.length; i++) out[i] = view.getInt16(i * 2, true) / 32768;
         return out;
+      }
+
+      // MUST be called synchronously inside a user click gesture so Chrome/Edge never mutes AI voice!
+      function unlockOutputAudio() {
+        try {
+          if (!S.outCtx || S.outCtx.state === 'closed') {
+            S.outCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+            S.analyser = S.outCtx.createAnalyser();
+            S.analyser.fftSize = 256;
+            S.gainNode = S.outCtx.createGain();
+            S.gainNode.gain.value = 1.0;
+            S.gainNode.connect(S.analyser);
+            S.analyser.connect(S.outCtx.destination);
+            S.nextPlayTime = S.outCtx.currentTime;
+          }
+          if (S.outCtx.state === 'suspended') S.outCtx.resume().catch(() => {});
+          // Play tiny silent buffer to unlock hardware output
+          const silent = S.outCtx.createBuffer(1, 1, 24000);
+          const s = S.outCtx.createBufferSource();
+          s.buffer = silent;
+          s.connect(S.outCtx.destination);
+          s.start(0);
+        } catch (err) {
+          console.warn('Audio unlock error:', err);
+        }
+      }
+
+      function showAudioUnlockBanner(show) {
+        let el = document.getElementById('audioUnlockBar');
+        if (!show) { if (el) el.remove(); return; }
+        if (el) return;
+        el = document.createElement('button');
+        el.id = 'audioUnlockBar';
+        el.type = 'button';
+        el.className = 'st-btn st-btn-primary';
+        el.style.cssText = 'position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:99;padding:10px 20px;box-shadow:0 12px 32px rgba(6,182,212,0.5);';
+        el.textContent = '🔊 Tap here to enable AI voice audio';
+        el.addEventListener('click', () => {
+          unlockOutputAudio();
+          el.remove();
+        });
+        document.body.appendChild(el);
       }
 
       function stopAudioQueue() {
@@ -144,12 +188,14 @@
         if (S.timerId) { clearInterval(S.timerId); S.timerId = null; }
         if (S.orbRaf) { cancelAnimationFrame(S.orbRaf); S.orbRaf = null; }
         stopAudioQueue();
+        showAudioUnlockBanner(false);
         if (S.ws) { try { S.ws.close(); } catch {} S.ws = null; }
         if (S.procNode) { try { S.procNode.disconnect(); } catch {} S.procNode = null; }
         if (S.micStream) { S.micStream.getTracks().forEach((t) => t.stop()); S.micStream = null; }
         if (S.inCtx) { try { S.inCtx.close(); } catch {} S.inCtx = null; }
         if (S.outCtx) { try { S.outCtx.close(); } catch {} S.outCtx = null; }
         S.analyser = null;
+        S.gainNode = null;
         if (!keepCam && S.camStream) { S.camStream.getTracks().forEach((t) => t.stop()); S.camStream = null; }
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
       }
@@ -438,11 +484,14 @@
         topMeta.textContent = S.form.role ? `${S.form.role}${S.form.company ? ' @ ' + S.form.company : ''}` : 'Lobby — Setup Interview';
         S.phase = 'lobby';
         render();
-        await ensureCamera();
-        attachCamTo('lobbyVideo');
+        // Start camera preview in background so lobby renders INSTANTLY!
+        ensureCamera().then(() => attachCamTo('lobbyVideo'));
       }
 
       async function startLiveSession() {
+        // 1. Unlock speaker AudioContext SYNCHRONOUSLY inside user click gesture!
+        unlockOutputAudio();
+
         S.transcript = [];
         S.startedAt = Date.now();
         S.phase = 'live';
@@ -450,10 +499,9 @@
         topMeta.textContent = `${S.form.role}${S.form.company ? ' @ ' + S.form.company : ''} · ${S.form.roundType}`;
         topTimer.style.display = 'inline-flex';
         enginePill.className = 'st-pill rec';
-        enginePill.textContent = 'LIVE CALL';
+        enginePill.textContent = 'CONNECTING...';
         render();
 
-        await ensureCamera();
         attachCamTo('pipVideo');
         startOrbVisualizer(document.getElementById('orbCanvas'));
 
@@ -462,32 +510,36 @@
           topTimer.textContent = fmtSec((Date.now() - S.startedAt) / 1000);
         }, 1000);
 
+        // 2. Fetch ephemeral token + mic stream + camera ALL IN PARALLEL (eliminates 4-6s waterfall!)
+        const tokenPromise = Ascenso.api('/api/mock-interview/live/token', {
+          method: 'POST',
+          body: { ...S.form, voicePersona: S.persona },
+        });
+        const micPromise = navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        }).then((stream) => {
+          S.micStream = stream;
+          S.inCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (S.inCtx.state === 'suspended') S.inCtx.resume().catch(() => {});
+        }).catch(() => {
+          Ascenso.showToast('Allow mic access to talk — or type inside the drawer!', 'error');
+        });
+        if (S.camOn && !S.camStream) {
+          ensureCamera().then(() => attachCamTo('pipVideo'));
+        }
+
         let tok;
         try {
-          tok = await Ascenso.api('/api/mock-interview/live/token', {
-            method: 'POST',
-            body: { ...S.form, voicePersona: S.persona },
-          });
+          [tok] = await Promise.all([tokenPromise, micPromise]);
         } catch (err) {
           Ascenso.showToast('Live voice unavailable — launching Classic Mode.', 'error');
           startClassicMode();
           return;
         }
 
-        try {
-          S.outCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
-          S.analyser = S.outCtx.createAnalyser();
-          S.analyser.fftSize = 256;
-          S.analyser.connect(S.outCtx.destination);
-          S.nextPlayTime = S.outCtx.currentTime;
-          startOrbVisualizer(document.getElementById('orbCanvas'));
-        } catch {}
-
-        try {
-          S.micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-          S.inCtx = new (window.AudioContext || window.webkitAudioContext)();
-        } catch {
-          Ascenso.showToast('Allow mic access to talk — or type inside the drawer!', 'error');
+        if (S.outCtx && S.outCtx.state === 'suspended') {
+          S.outCtx.resume().catch(() => {});
+          if (S.outCtx.state === 'suspended') showAudioUnlockBanner(true);
         }
 
         const models = [tok.model, ...(tok.fallbackModels || [])];
@@ -521,11 +573,14 @@
 
             if (msg.setupComplete) {
               ready = true;
+              enginePill.className = 'st-pill rec';
+              enginePill.textContent = 'LIVE CALL';
               setOrbMode('thinking');
               if (S.micStream && S.inCtx) {
                 try {
+                  if (S.inCtx.state === 'suspended') S.inCtx.resume().catch(() => {});
                   const src = S.inCtx.createMediaStreamSource(S.micStream);
-                  const proc = S.inCtx.createScriptProcessor(4096, 1, 1);
+                  const proc = S.inCtx.createScriptProcessor(2048, 1, 1);
                   S.procNode = proc;
                   const rate = S.inCtx.sampleRate;
                   proc.onaudioprocess = (e) => {
@@ -540,7 +595,7 @@
               }
               ws.send(JSON.stringify({
                 clientContent: {
-                  turns: [{ role: 'user', parts: [{ text: `The candidate ${S.form.candidateName || 'Candidate'} has entered the live interview room. Greet them warmly by first name and ask your opening question now.` }] }],
+                  turns: [{ role: 'user', parts: [{ text: `The candidate ${S.form.candidateName || 'Candidate'} just joined the live interview room. Greet them warmly by first name in 1-2 short sentences and ask your first opening question now.` }] }],
                   turnComplete: true,
                 },
               }));
@@ -565,19 +620,24 @@
             if (sc.modelTurn?.parts) {
               for (const p of sc.modelTurn.parts) {
                 if (p.inlineData?.data && String(p.inlineData.mimeType || '').includes('audio/pcm') && S.outCtx) {
-                  if (S.outCtx.state === 'suspended') S.outCtx.resume().catch(() => {});
+                  if (S.outCtx.state === 'suspended') {
+                    S.outCtx.resume().catch(() => {});
+                    if (S.outCtx.state === 'suspended') showAudioUnlockBanner(true);
+                  } else {
+                    showAudioUnlockBanner(false);
+                  }
                   const f32 = base64Pcm24kToFloat32(p.inlineData.data);
                   const ab = S.outCtx.createBuffer(1, f32.length, 24000);
                   ab.getChannelData(0).set(f32);
                   const src = S.outCtx.createBufferSource();
                   src.buffer = ab;
-                  src.connect(S.analyser || S.outCtx.destination);
-                  const t = Math.max(S.outCtx.currentTime, S.nextPlayTime);
+                  src.connect(S.gainNode || S.analyser || S.outCtx.destination);
+                  const t = Math.max(S.outCtx.currentTime + 0.02, S.nextPlayTime);
                   src.start(t);
                   S.nextPlayTime = t + ab.duration;
                   S.playingSources.push(src);
                   src.onended = () => { S.playingSources = S.playingSources.filter((x) => x !== src); };
-                } else if (p.text && !sc.outputTranscription?.text) {
+                } else if (p.text && !p.thought && !/^\*\*[^*]+\*\*/.test(p.text.trim()) && !sc.outputTranscription?.text) {
                   pushTranscript('ai', p.text);
                 }
               }
