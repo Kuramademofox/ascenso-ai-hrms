@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,500,0,0&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229p" />
+  <link rel="stylesheet" href="/styles.css?v=20261229s" />
   <style>
     body { background: #f2f2f7; }
     .sidebar {
@@ -140,7 +140,8 @@
           </button>
           <span class="drawer-top-title" id="drawerTopTitle">Overview</span>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
+          <div id="topbarDualClock" class="topbar-tz-pill" title="Live IST and EST time"></div>
           <a href="/ai-interview.html" class="btn btn-outline-dark btn-sm">Open Studio &#8599;</a>
         </div>
       </header>
@@ -523,11 +524,12 @@
     </div>
   </div>
 
-  <script src="/app.js?v=20261229q"></script>
+  <script src="/app.js?v=20261229s"></script>
   <script src="/mock-interview.js?v=20261229r"></script>
   <script>
     document.getElementById('sideLogo').innerHTML = Ascenso.LOGO_SVG;
     Ascenso.initSlidingMenu('ascenso_admin_drawer');
+    Ascenso.mountDualClocks('topbarDualClock');
     let authState = null;
     let usersCache = [];
     let candidatesCache = [];
@@ -554,14 +556,7 @@
     }
 
     function formatDateTime(iso) {
-      if (!iso) return '—';
-      const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
-      if (isNaN(d)) return iso;
-      return d.toLocaleString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        day: '2-digit', month: 'short', year: 'numeric',
-        hour: '2-digit', minute: '2-digit', hour12: true,
-      }) + ' IST';
+      return Ascenso.formatIstAndEst(iso);
     }
 
     function switchView(name) {
@@ -1504,8 +1499,8 @@
         <tr>
           <td><strong>${Ascenso.escapeHtml(s.employee_name)}</strong><div style="font-size:0.73rem;color:var(--text-muted);">${Ascenso.escapeHtml(s.email)}</div></td>
           <td>${Ascenso.escapeHtml(s.work_date)}</td>
-          <td>${Ascenso.escapeHtml(s.login_ist)}</td>
-          <td>${Ascenso.escapeHtml(s.logout_ist || 'Active')}</td>
+          <td>${Ascenso.escapeHtml(s.login_ist)}${s.login_at ? `<div style="font-size:0.68rem;color:var(--text-muted);">${Ascenso.escapeHtml(Ascenso.formatEstDateTime(s.login_at).time)}</div>` : ''}</td>
+          <td>${Ascenso.escapeHtml(s.logout_ist || 'Active')}${s.logout_at ? `<div style="font-size:0.68rem;color:var(--text-muted);">${Ascenso.escapeHtml(Ascenso.formatEstDateTime(s.logout_at).time)}</div>` : ''}</td>
           <td><strong>${formatDuration(liveBreak)}</strong></td>
           <td><strong>${formatDuration(netWork)}</strong></td>
           <td><span class="badge ${s.status === 'Working' ? 'badge-green' : (s.status === 'On Break' ? 'badge-amber' : 'badge-slate')}">${Ascenso.escapeHtml(s.status)}</span></td>
@@ -1578,9 +1573,6 @@
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
               <div>
                 <h2 style="color:var(--indigo-950);font-size:1.2rem;margin:0;">Monthly Attendance &amp; Incentive Payout (${Ascenso.escapeHtml(data.month)})</h2>
-                <p style="font-size:0.8rem;color:var(--text-secondary);margin:3px 0 0;">
-                  <strong>${fmtInr(data.rateInr)} / submission</strong> &bull; Payable cap: <strong>${data.cap} submissions/month per recruiter</strong> (max <strong>${fmtInr(data.maxPayoutInr)}</strong>/recruiter). Submissions beyond ${data.cap} stay active without counting toward payout.
-                </p>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <input type="month" id="adminIncMonthInput" class="form-input" style="width:auto;" value="${Ascenso.escapeHtml(data.month)}" />
@@ -1701,7 +1693,7 @@
               <tr>
                 <td><strong>${Ascenso.escapeHtml(s.employee_name)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(s.email)}</div></td>
                 <td style="font-size:0.8rem;">${Ascenso.escapeHtml(s.work_date)}</td>
-                <td style="font-size:0.8rem;"><strong>${Ascenso.escapeHtml(s.login_ist)}</strong></td>
+                <td style="font-size:0.8rem;"><strong>${Ascenso.escapeHtml(s.login_ist)}</strong>${s.login_at ? `<div style="font-size:0.68rem;color:var(--text-muted);">${Ascenso.escapeHtml(Ascenso.formatEstDateTime(s.login_at).time)}</div>` : ''}</td>
                 <td><strong class="live-duration" data-base-sec="${netWork}" data-loaded-at="${nowMs}" data-paused="${onBreak ? '1' : '0'}" style="color:${onBreak ? '#b45309' : '#059669'};">${formatDuration(netWork)}</strong>${onBreak ? ' <span style="font-size:0.68rem;color:#b45309;">(paused)</span>' : ''}</td>
                 <td><strong class="live-duration" data-base-sec="${totalBrk}" data-loaded-at="${nowMs}" data-paused="${onBreak ? '0' : '1'}" style="color:${onBreak ? '#dc2626' : 'var(--text-secondary)'};">${formatDuration(totalBrk)}</strong></td>
                 <td><span class="badge ${onBreak ? 'badge-amber' : 'badge-green'}">${onBreak ? 'On Break' : 'Checked In'}</span></td>
@@ -1721,8 +1713,8 @@
             <tr>
               <td><strong>${Ascenso.escapeHtml(s.employee_name)}</strong><div style="font-size:0.72rem;color:var(--text-muted);">${Ascenso.escapeHtml(s.email)}</div></td>
               <td style="font-size:0.8rem;">${Ascenso.escapeHtml(s.work_date)}</td>
-              <td style="font-size:0.8rem;">${Ascenso.escapeHtml(s.login_ist)}</td>
-              <td style="font-size:0.8rem;"><strong>${Ascenso.escapeHtml(s.logout_ist || '—')}</strong></td>
+              <td style="font-size:0.8rem;">${Ascenso.escapeHtml(s.login_ist)}${s.login_at ? `<div style="font-size:0.68rem;color:var(--text-muted);">${Ascenso.escapeHtml(Ascenso.formatEstDateTime(s.login_at).time)}</div>` : ''}</td>
+              <td style="font-size:0.8rem;"><strong>${Ascenso.escapeHtml(s.logout_ist || '—')}</strong>${s.logout_at ? `<div style="font-size:0.68rem;color:var(--text-muted);">${Ascenso.escapeHtml(Ascenso.formatEstDateTime(s.logout_at).time)}</div>` : ''}</td>
               <td style="font-size:0.8rem;">${formatDuration(s.total_break_seconds)}</td>
               <td><strong style="color:var(--indigo-950);">${formatDuration(s.net_work_seconds)}</strong></td>
               <td><span class="badge badge-slate">Checked Out</span></td>

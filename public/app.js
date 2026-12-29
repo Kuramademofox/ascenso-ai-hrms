@@ -703,6 +703,54 @@ window.Ascenso = (function () {
     });
   }
 
+  function formatIstAndEst(iso) {
+    const d = parseUtcDate(iso);
+    if (!d) return '—';
+    const ist = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hour12: true,
+    }).format(d) + ' IST';
+    const est = formatEstDateTime(d.toISOString());
+    return `${escapeHtml(ist)}<div style="font-size:0.68rem;color:var(--text-muted);margin-top:2px;">${escapeHtml(est.date)}, ${escapeHtml(est.time)}</div>`;
+  }
+
+  function istDateTimeToEstLabel(workDate, istTimeStr) {
+    if (!workDate || !istTimeStr) return '';
+    const m = String(istTimeStr).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (!m) return '';
+    let hh = Number(m[1]);
+    const mm = m[2];
+    const ap = m[3].toUpperCase();
+    if (ap === 'PM' && hh < 12) hh += 12;
+    if (ap === 'AM' && hh === 12) hh = 0;
+    const d = new Date(`${workDate}T${String(hh).padStart(2, '0')}:${mm}:00+05:30`);
+    if (isNaN(d)) return '';
+    const est = formatEstDateTime(d.toISOString());
+    return `${est.date}, ${est.time}`;
+  }
+
+  function mountDualClocks(targetId = 'topbarDualClock') {
+    const el = document.getElementById(targetId);
+    if (!el) return;
+    const tick = () => {
+      const now = new Date();
+      const ist = new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit', minute: '2-digit', hour12: true,
+      }).format(now).toUpperCase();
+      const estParts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York',
+        hour: '2-digit', minute: '2-digit', hour12: true, timeZoneName: 'short',
+      }).formatToParts(now);
+      const tz = estParts.find((p) => p.type === 'timeZoneName')?.value || 'EST';
+      const est = estParts.filter((p) => p.type !== 'timeZoneName').map((p) => p.value).join('').trim().toUpperCase();
+      el.innerHTML = `<span class="tz-item"><strong>IST</strong> ${escapeHtml(ist)}</span><span class="tz-sep">|</span><span class="tz-item"><strong>${escapeHtml(tz)}</strong> ${escapeHtml(est)}</span>`;
+    };
+    tick();
+    setInterval(tick, 15000);
+  }
+
   return {
     LOGO_SVG,
     api,
@@ -716,6 +764,9 @@ window.Ascenso = (function () {
     getEstOffsetDateKey,
     formatEstDateTime,
     formatEstDayHeading,
+    formatIstAndEst,
+    istDateTimeToEstLabel,
+    mountDualClocks,
     wirePasswordToggles,
     readFileAsBase64,
     requireAuth,

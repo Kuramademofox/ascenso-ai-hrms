@@ -716,6 +716,33 @@ html[data-theme="mila"] .drawer-shell .side-btn.active {
   background: rgba(242, 242, 247, 0.85) !important;
   border-bottom: 1px solid rgba(0, 0, 0, 0.07) !important;
 }
+.topbar-tz-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: var(--btn-radius, 10px);
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+.topbar-tz-pill strong {
+  color: var(--indigo-700);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  margin-right: 2px;
+}
+.topbar-tz-pill .tz-sep {
+  color: #cbd5e1;
+  font-weight: 400;
+}
+@media (max-width: 640px) {
+  .topbar-tz-pill { font-size: 0.68rem; padding: 5px 9px; gap: 5px; }
+}
 .drawer-shell .menu-toggle-btn {
   background: var(--bg-card) !important;
   border-color: var(--border-strong) !important;
