@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live AI Interview Studio — ASCENSO AI</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#070b14" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/ai-interview.css?v=20261229e" />
+</head>
+<body>
+  <div class="studio-shell">
+    <header class="st-topbar">
+      <div class="st-brand">
+        <span class="st-brand-dot"></span>
+        <div style="min-width:0;">
+          <div class="st-brand-title">ASCENSO AI &middot; Live Studio</div>
+          <div class="st-brand-sub" id="topMeta">Preparing your interview room...</div>
+        </div>
+      </div>
+      <div class="st-top-right">
+        <span class="st-pill" id="enginePill">Checking AI...</span>
+        <span class="st-pill" id="topTimer" style="display:none;font-family:monospace;">00:00</span>
+        <a href="/candidate-dashboard.html" id="backDashBtn" class="st-btn" style="padding:7px 12px;font-size:0.76rem;">&larr; Dashboard</a>
+      </div>
+    </header>
+
+    <main id="studioRoot" style="flex:1;display:flex;flex-direction:column;min-height:0;"></main>
+  </div>
+
+  <script src="/app.js?v=20261229"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const root = document.getElementById('studioRoot');
+      const topMeta = document.getElementById('topMeta');
+      const enginePill = document.getElementById('enginePill');
+      const topTimer = document.getElementById('topTimer');
+      const backDashBtn = document.getElementById('backDashBtn');
+      const params = new URLSearchParams(location.search);
+      const assignedId = params.get('id') ? Number(params.get('id')) : null;
+      const reportOnly = params.get('view') === 'report';
+      const esc = Ascenso.escapeHtml;
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
+      const S = {
+        user: null,
+        phase: 'loading', // loading | lobby | live | classic | report
+        liveEnabled: false,
+        personas: [
+          { id: 'Aoede', label: 'Aria', desc: 'Warm Senior Hiring Manager', gender: 'female' },
+          { id: 'Kore', label: 'Meera', desc: 'Calm HR & Behavioral Lead', gender: 'female' },
+          { id: 'Puck', label: 'Arjun', desc: 'Friendly Engineering Lead', gender: 'male' },
+          { id: 'Charon', label: 'Vikram', desc: 'Analytical Client Panelist', gender: 'male' },
+        ],
+        persona: 'Aoede',
+        form: {
+          mockInterviewId: assignedId,
+          candidateName: '',
+          candidateEmail: '',
+          candidateUserId: null,
+          applicationId: null,
+          role: '',
+          company: '',
+          experienceYears: '',
+          roundType: 'Technical Screening',
+          jdText: '',
+          dueDate: '',
+        },
+        camOn: true,
+        micOn: true,
+        captionsOn: true,
+        drawerOpen: window.innerWidth > 980,
+        drawerTab: 'transcript',
+        camStream: null,
+        micStream: null,
+        inCtx: null,
+        outCtx: null,
+        analyser: null,
+        procNode: null,
+        ws: null,
+        nextPlayTime: 0,
+        playingSources: [],
+        orbRaf: null,
+        orbMode: 'idle', // idle | connecting | speaking | listening | thinking
+        orbEnergy: 0,
+        transcript: [],
+        startedAt: 0,
+        timerId: null,
+        report: null,
+        // classic fallback
+        classic: null,
+        qIdx: 0,
+        answers: [],
+        currentEval: null,
+      };
+
+      function fmtSec(sec) {
+        const s = Math.max(0, Math.floor(Number(sec) || 0));
+        return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      }
+
+      function initials(name) {
+        return String(name || 'A').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'A';
+      }
+
+      function floatTo16BitPcmBase64(float32Arr, inputRate, targetRate = 16000) {
+        const ratio = inputRate / targetRate;
+        const outLen = Math.floor(float32Arr.length / ratio);
+        const pcm = new Int16Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+          const s = Math.max(-1, Math.min(1, float32Arr[Math.floor(i * ratio)]));
+          pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        const bytes = new Uint8Array(pcm.buffer);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        return btoa(bin);
+      }
+
+      function base64Pcm24kToFloat32(b64) {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const pcm = new Int16Array(bytes.buffer);
+        const out = new Float32Array(pcm.length);
+        for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 0x8000;
+        return out;
+      }
+
+      function stopAudioQueue() {
+        S.playingSources.forEach((src) => { try { src.stop(); } catch {} });
+        S.playingSources = [];
+        if (S.outCtx) S.nextPlayTime = S.outCtx.currentTime;
+      }
+
+      function cleanupAll(keepCam = false) {
+        if (S.timerId) { clearInterval(S.timerId); S.timerId = null; }
+        if (S.orbRaf) { cancelAnimationFrame(S.orbRaf); S.orbRaf = null; }
+        stopAudioQueue();
+        if (S.ws) { try { S.ws.close(); } catch {} S.ws = null; }
+        if (S.procNode) { try { S.procNode.disconnect(); } catch {} S.procNode = null; }
+        if (S.micStream) { S.micStream.getTracks().forEach((t) => t.stop()); S.micStream = null; }
+        if (S.inCtx) { try { S.inCtx.close(); } catch {} S.inCtx = null; }
+        if (S.outCtx) { try { S.outCtx.close(); } catch {} S.outCtx = null; }
+        S.analyser = null;
+        if (!keepCam && S.camStream) { S.camStream.getTracks().forEach((t) => t.stop()); S.camStream = null; }
+        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
+      }
+
+      async function ensureCamera() {
+        if (!S.camOn) {
+          if (S.camStream) { S.camStream.getTracks().forEach((t) => t.stop()); S.camStream = null; }
+          return null;
+        }
+        if (S.camStream) return S.camStream;
+        try {
+          S.camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 360 } }, audio: false });
+          return S.camStream;
+        } catch {
+          S.camOn = false;
+          return null;
+        }
+      }
+
+      function attachCamTo(videoId) {
+        const v = document.getElementById(videoId);
+        if (!v) return;
+        if (S.camOn && S.camStream) {
+          v.srcObject = S.camStream;
+          v.style.display = 'block';
+          const fb = v.nextElementSibling;
+          if (fb) fb.style.display = 'none';
+        } else {
+          v.srcObject = null;
+          v.style.display = 'none';
+          const fb = v.nextElementSibling;
+          if (fb) fb.style.display = 'flex';
+        }
+      }
+
+      // Smooth Audio-Reactive Canvas Neural Orb (like modern voice AI studios!)
+      function startOrbVisualizer(canvas) {
+        if (!canvas) return;
+        if (S.orbRaf) cancelAnimationFrame(S.orbRaf);
+        const ctx = canvas.getContext('2d');
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const size = 360;
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+        ctx.scale(dpr, dpr);
+        const cx = size / 2;
+        const cy = size / 2;
+        const buf = S.analyser ? new Uint8Array(S.analyser.frequencyBinCount) : null;
+        let phase = 0;
+
+        const draw = () => {
+          phase += 0.025;
+          let targetEnergy = 0.04;
+          if (S.analyser && buf) {
+            S.analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) {
+              const v = (buf[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            targetEnergy = Math.min(1, rms * 5.2);
+            if (rms > 0.04) setOrbMode('speaking');
+            else if (S.playingSources.length === 0 && S.ws && S.ws.readyState === 1) setOrbMode(S.micOn ? 'listening' : 'idle');
+          } else if (S.orbMode === 'speaking') {
+            targetEnergy = 0.35 + Math.abs(Math.sin(phase * 3.1)) * 0.35;
+          } else if (S.orbMode === 'thinking' || S.orbMode === 'connecting') {
+            targetEnergy = 0.18 + Math.sin(phase * 2) * 0.08;
+          }
+          S.orbEnergy += (targetEnergy - S.orbEnergy) * 0.18;
+          const e = S.orbEnergy;
+
+          ctx.clearRect(0, 0, size, size);
+
+          // Ambient outer aura
+          const c1 = S.orbMode === 'listening' ? '16,185,129' : (S.orbMode === 'thinking' ? '168,85,247' : '34,211,238');
+          const aura = ctx.createRadialGradient(cx, cy, 40, cx, cy, 155 + e * 24);
+          aura.addColorStop(0, `rgba(${c1}, ${0.32 + e * 0.25})`);
+          aura.addColorStop(0.55, `rgba(99, 102, 241, ${0.14 + e * 0.14})`);
+          aura.addColorStop(1, 'rgba(7, 11, 20, 0)');
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 175, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Concentric organic wave rings
+          for (let ring = 0; ring < 3; ring++) {
+            const baseR = 76 + ring * 18 + e * (14 + ring * 8);
+            ctx.beginPath();
+            const pts = 96;
+            for (let i = 0; i <= pts; i++) {
+              const a = (i / pts) * Math.PI * 2;
+              const wobble = Math.sin(a * (3 + ring) + phase * (1.8 + ring * 0.5)) * (3 + e * 14)
+                + Math.cos(a * (5 - ring) - phase * 1.4) * (2 + e * 8);
+              const r = baseR + wobble;
+              const x = cx + Math.cos(a) * r;
+              const y = cy + Math.sin(a) * r;
+              if (i === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = ring === 0
+              ? `rgba(${c1}, ${0.75 + e * 0.25})`
+              : (ring === 1 ? `rgba(129, 140, 248, ${0.45 + e * 0.3})` : `rgba(192, 132, 252, ${0.28 + e * 0.25})`);
+            ctx.lineWidth = ring === 0 ? 2.5 : 1.5;
+            ctx.stroke();
+          }
+
+          // Core sphere
+          const coreR = 64 + e * 12;
+          const grad = ctx.createRadialGradient(cx - 18, cy - 20, 8, cx, cy, coreR);
+          if (S.orbMode === 'listening') {
+            grad.addColorStop(0, '#6ee7b7');
+            grad.addColorStop(0.45, '#0891b2');
+            grad.addColorStop(1, '#1e1b4b');
+          } else if (S.orbMode === 'thinking' || S.orbMode === 'connecting') {
+            grad.addColorStop(0, '#e879f9');
+            grad.addColorStop(0.5, '#6366f1');
+            grad.addColorStop(1, '#0f172a');
+          } else {
+            grad.addColorStop(0, '#a5f3fc');
+            grad.addColorStop(0.4, '#06b6d4');
+            grad.addColorStop(0.75, '#4f46e5');
+            grad.addColorStop(1, '#0f172a');
+          }
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Gloss highlight
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.beginPath();
+          ctx.ellipse(cx - 18, cy - 24, 22, 10, -0.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Inner equalizer bars when speaking
+          const bars = 9;
+          const gap = 8;
+          const startX = cx - ((bars - 1) * gap) / 2;
+          for (let i = 0; i < bars; i++) {
+            const wave = Math.abs(Math.sin(phase * 3.4 + i * 0.7));
+            const h = 6 + (e * 38 * wave) + (S.orbMode === 'speaking' ? 6 : 0);
+            ctx.fillStyle = 'rgba(255,255,255,0.88)';
+            ctx.beginPath();
+            ctx.roundRect(startX + i * gap - 2, cy - h / 2, 4, h, 2);
+            ctx.fill();
+          }
+
+          S.orbRaf = requestAnimationFrame(draw);
+        };
+        S.orbRaf = requestAnimationFrame(draw);
+      }
+
+      function setOrbMode(m) {
+        if (S.orbMode === m) return;
+        S.orbMode = m;
+        const chip = document.getElementById('orbStateChip');
+        if (chip) {
+          const labels = {
+            idle: 'Ready',
+            connecting: 'Connecting Live Voice...',
+            speaking: `${personaInfo().label} is speaking...`,
+            listening: 'Listening to you...',
+            thinking: 'Thinking...',
+          };
+          chip.textContent = labels[m] || 'Ready';
+        }
+      }
+
+      function personaInfo() {
+        return S.personas.find((p) => p.id === S.persona) || { id: 'Aoede', label: 'Aria', desc: 'Senior Interviewer' };
+      }
+
+      function pushTranscript(speaker, text) {
+        const clean = String(text || '').trim();
+        if (!clean) return;
+        const last = S.transcript[S.transcript.length - 1];
+        if (last && last.speaker === speaker && !last.final) {
+          last.text = (last.text + ' ' + clean).replace(/\s+/g, ' ').trim();
+        } else {
+          S.transcript.push({
+            speaker,
+            text: clean,
+            ts: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+            final: false,
+          });
+        }
+        updateTranscriptAndCaptions();
+      }
+
+      function finalizeSpeaker(speaker) {
+        for (let i = S.transcript.length - 1; i >= 0; i--) {
+          if (S.transcript[i].speaker === speaker) { S.transcript[i].final = true; break; }
+        }
+      }
+
+      function updateTranscriptAndCaptions() {
+        const box = document.getElementById('drawerTranscript');
+        if (box && S.drawerTab === 'transcript') {
+          if (!S.transcript.length) {
+            box.innerHTML = '<div style="color:var(--st-sub);font-size:0.82rem;text-align:center;padding:30px 10px;">Live conversation captions will stream here as you speak.</div>';
+          } else {
+            box.innerHTML = S.transcript.map((t) => `
+              <div class="st-msg ${t.speaker === 'ai' ? 'ai' : 'cand'}">
+                <div class="st-msg-meta">${t.speaker === 'ai' ? esc(personaInfo().label) : esc(S.form.candidateName || 'You')} &middot; ${esc(t.ts)}</div>
+                <div>${esc(t.text)}</div>
+              </div>
+            `).join('');
+            box.scrollTop = box.scrollHeight;
+          }
+        }
+        const cap = document.getElementById('liveCaptionBar');
+        const last = S.transcript[S.transcript.length - 1];
+        if (cap && last) {
+          cap.innerHTML = `<div class="st-caption-who">${last.speaker === 'ai' ? esc(personaInfo().label + ' (AI)') : esc(S.form.candidateName || 'You')}</div>${esc(last.text.slice(-260))}`;
+        }
+      }
+
+      async function boot() {
+        const me = await Ascenso.api('/api/auth/me').catch(() => null);
+        if (!me || !me.user) {
+          location.href = '/candidate-login.html';
+          return;
+        }
+        S.user = me.user;
+        backDashBtn.href = me.user.role === 'admin' || me.user.role === 'co_admin'
+          ? '/admin-dashboard.html'
+          : (me.user.role === 'recruiter' ? '/recruiter-dashboard.html' : '/candidate-dashboard.html');
+        S.form.candidateName = me.user.full_name || '';
+        S.form.candidateEmail = me.user.role === 'candidate' ? me.user.email : '';
+
+        const cfg = await Ascenso.api('/api/mock-interview/config').catch(() => ({ liveEnabled: false }));
+        S.liveEnabled = Boolean(cfg.liveEnabled);
+        enginePill.className = `st-pill ${S.liveEnabled ? 'live' : 'warn'}`;
+        enginePill.textContent = S.liveEnabled ? 'Gemini Live Ready' : 'Classic Mode';
+
+        if (assignedId) {
+          try {
+            const data = await Ascenso.api(`/api/mock-interview/${assignedId}`);
+            const iv = data.interview;
+            if (reportOnly || iv.status === 'Completed') {
+              S.report = {
+                id: iv.id,
+                candidateName: iv.candidate_name,
+                jobRole: iv.job_role,
+                companyName: iv.company_name,
+                roundType: iv.round_type,
+                aiEngine: iv.ai_engine,
+                overallScore: iv.overall_score,
+                technicalScore: iv.technical_score,
+                communicationScore: iv.communication_score,
+                clarityScore: iv.clarity_score,
+                verdict: iv.verdict,
+                summaryFeedback: iv.summary_feedback,
+                durationSeconds: iv.duration_seconds,
+                strengths: iv.strengths || [],
+                redFlags: iv.redFlags || [],
+                details: iv.details || [],
+                transcript: iv.transcript || [],
+              };
+              S.phase = 'report';
+              topMeta.textContent = `${iv.job_role} — Scorecard`;
+              render();
+              return;
+            }
+            S.form = {
+              mockInterviewId: iv.id,
+              candidateName: iv.candidate_name,
+              candidateEmail: iv.candidate_email,
+              candidateUserId: iv.candidate_user_id,
+              applicationId: iv.application_id,
+              role: iv.job_role,
+              company: iv.company_name || '',
+              experienceYears: iv.experience_years || '',
+              roundType: iv.round_type || 'Technical Screening',
+              jdText: iv.jd_text || '',
+              dueDate: iv.due_date || '',
+            };
+            S.persona = iv.voice_persona || 'Aoede';
+          } catch (err) {
+            Ascenso.showToast(err.message, 'error');
+          }
+        }
+
+        topMeta.textContent = S.form.role ? `${S.form.role}${S.form.company ? ' @ ' + S.form.company : ''}` : 'Lobby — Setup Interview';
+        S.phase = 'lobby';
+        render();
+        await ensureCamera();
+        attachCamTo('lobbyVideo');
+      }
+
+      async function startLiveSession() {
+        S.transcript = [];
+        S.startedAt = Date.now();
+        S.phase = 'live';
+        S.orbMode = 'connecting';
+        topMeta.textContent = `${S.form.role}${S.form.company ? ' @ ' + S.form.company : ''} · ${S.form.roundType}`;
+        topTimer.style.display = 'inline-flex';
+        enginePill.className = 'st-pill rec';
+        enginePill.textContent = 'LIVE CALL';
+        render();
+
+        await ensureCamera();
+        attachCamTo('pipVideo');
+        startOrbVisualizer(document.getElementById('orbCanvas'));
+
+        if (S.timerId) clearInterval(S.timerId);
+        S.timerId = setInterval(() => {
+          topTimer.textContent = fmtSec((Date.now() - S.startedAt) / 1000);
+        }, 1000);
+
+        let tok;
+        try {
+          tok = await Ascenso.api('/api/mock-interview/live/token', {
+            method: 'POST',
+            body: { ...S.form, voicePersona: S.persona },
+          });
+        } catch (err) {
+          Ascenso.showToast('Live voice unavailable — launching Classic Mode.', 'error');
+          startClassicMode();
+          return;
+        }
+
+        try {
+          S.outCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+          S.analyser = S.outCtx.createAnalyser();
+          S.analyser.fftSize = 256;
+          S.analyser.connect(S.outCtx.destination);
+          S.nextPlayTime = S.outCtx.currentTime;
+          startOrbVisualizer(document.getElementById('orbCanvas'));
+        } catch {}
+
+        try {
+          S.micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          S.inCtx = new (window.AudioContext || window.webkitAudioContext)();
+        } catch {
+          Ascenso.showToast('Allow mic access to talk — or type inside the drawer!', 'error');
+        }
+
+        const models = [tok.model, ...(tok.fallbackModels || [])];
+        let idx = 0;
+
+        const openWs = () => {
+          const ws = new WebSocket(tok.wsUrl);
+          S.ws = ws;
+          let ready = false;
+
+          ws.addEventListener('open', () => {
+            ws.send(JSON.stringify({
+              setup: {
+                model: models[idx],
+                generationConfig: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: tok.voiceName || S.persona } } },
+                },
+                systemInstruction: { parts: [{ text: tok.systemInstruction }] },
+                inputAudioTranscription: {},
+                outputAudioTranscription: {},
+              },
+            }));
+          });
+
+          ws.addEventListener('message', async (ev) => {
+            let raw = ev.data;
+            if (raw instanceof Blob) raw = await raw.text();
+            let msg = null;
+            try { msg = JSON.parse(raw); } catch { return; }
+
+            if (msg.setupComplete) {
+              ready = true;
+              setOrbMode('thinking');
+              if (S.micStream && S.inCtx) {
+                try {
+                  const src = S.inCtx.createMediaStreamSource(S.micStream);
+                  const proc = S.inCtx.createScriptProcessor(4096, 1, 1);
+                  S.procNode = proc;
+                  const rate = S.inCtx.sampleRate;
+                  proc.onaudioprocess = (e) => {
+                    if (!S.micOn || !S.ws || S.ws.readyState !== 1) return;
+                    ws.send(JSON.stringify({
+                      realtimeInput: { mediaChunks: [{ mimeType: 'audio/pcm;rate=16000', data: floatTo16BitPcmBase64(e.inputBuffer.getChannelData(0), rate, 16000) }] },
+                    }));
+                  };
+                  src.connect(proc);
+                  proc.connect(S.inCtx.destination);
+                } catch {}
+              }
+              ws.send(JSON.stringify({
+                clientContent: {
+                  turns: [{ role: 'user', parts: [{ text: `The candidate ${S.form.candidateName || 'Candidate'} has entered the live interview room. Greet them warmly by first name and ask your opening question now.` }] }],
+                  turnComplete: true,
+                },
+              }));
+              return;
+            }
+
+            const sc = msg.serverContent;
+            if (!sc) return;
+            if (sc.interrupted) {
+              stopAudioQueue();
+              finalizeSpeaker('ai');
+              setOrbMode('listening');
+            }
+            if (sc.inputTranscription?.text) {
+              finalizeSpeaker('ai');
+              pushTranscript('candidate', sc.inputTranscription.text);
+            }
+            if (sc.outputTranscription?.text) {
+              finalizeSpeaker('candidate');
+              pushTranscript('ai', sc.outputTranscription.text);
+            }
+            if (sc.modelTurn?.parts) {
+              for (const p of sc.modelTurn.parts) {
+                if (p.inlineData?.data && String(p.inlineData.mimeType || '').includes('audio/pcm') && S.outCtx) {
+                  if (S.outCtx.state === 'suspended') S.outCtx.resume().catch(() => {});
+                  const f32 = base64Pcm24kToFloat32(p.inlineData.data);
+                  const ab = S.outCtx.createBuffer(1, f32.length, 24000);
+                  ab.getChannelData(0).set(f32);
+                  const src = S.outCtx.createBufferSource();
+                  src.buffer = ab;
+                  src.connect(S.analyser || S.outCtx.destination);
+                  const t = Math.max(S.outCtx.currentTime, S.nextPlayTime);
+                  src.start(t);
+                  S.nextPlayTime = t + ab.duration;
+                  S.playingSources.push(src);
+                  src.onended = () => { S.playingSources = S.playingSources.filter((x) => x !== src); };
+                } else if (p.text && !sc.outputTranscription?.text) {
+                  pushTranscript('ai', p.text);
+                }
+              }
+            }
+            if (sc.turnComplete) finalizeSpeaker('ai');
+          });
+
+          ws.addEventListener('close', () => {
+            if (!ready && idx + 1 < models.length && S.phase === 'live') {
+              idx += 1;
+              openWs();
+            }
+          });
+        };
+
+        openWs();
+      }
+
+      async function endAndScore() {
+        const btn = document.getElementById('endCallBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Grading Interview...'; }
+        const durationSeconds = Math.round((Date.now() - S.startedAt) / 1000);
+        const transcriptCopy = S.transcript.map(({ speaker, text, ts }) => ({ speaker, text, ts }));
+        cleanupAll(false);
+        topTimer.style.display = 'none';
+        enginePill.className = 'st-pill';
+        enginePill.textContent = 'Scoring...';
+        try {
+          const report = await Ascenso.api('/api/mock-interview/live/complete', {
+            method: 'POST',
+            body: {
+              mockInterviewId: S.form.mockInterviewId,
+              candidateName: S.form.candidateName,
+              candidateEmail: S.form.candidateEmail,
+              candidateUserId: S.form.candidateUserId,
+              applicationId: S.form.applicationId,
+              jobRole: S.form.role,
+              companyName: S.form.company,
+              experienceYears: Number(S.form.experienceYears || 0),
+              jdText: S.form.jdText,
+              roundType: S.form.roundType,
+              voicePersona: S.persona,
+              durationSeconds,
+              transcript: transcriptCopy,
+            },
+          });
+          S.report = report;
+          S.phase = 'report';
+          enginePill.className = 'st-pill live';
+          enginePill.textContent = 'Scorecard Saved';
+          render();
+        } catch (err) {
+          Ascenso.showToast(err.message, 'error');
+          S.phase = 'lobby';
+          render();
+        }
+      }
+
+      async function startClassicMode() {
+        cleanupAll(false);
+        try {
+          const data = await Ascenso.api('/api/mock-interview/start', {
+            method: 'POST',
+            body: { ...S.form },
+          });
+          S.classic = data;
+          S.qIdx = 0;
+          S.answers = [];
+          S.currentEval = null;
+          S.startedAt = Date.now();
+          S.phase = 'classic';
+          enginePill.className = 'st-pill warn';
+          enginePill.textContent = 'Classic Q&A';
+          render();
+        } catch (err) {
+          Ascenso.showToast(err.message, 'error');
+        }
+      }
+
+      function render() {
+        if (S.phase === 'lobby') {
+          const isLockedRole = Boolean(assignedId && S.form.role);
+          root.innerHTML = `
+            <div class="st-lobby">
+              <div class="st-cam-preview">
+                <video id="lobbyVideo" autoplay playsinline muted></video>
+                <div class="st-cam-fallback">
+                  <div class="st-monogram">${esc(initials(S.form.candidateName || S.user?.full_name))}</div>
+                  <span style="font-size:0.82rem;">Camera preview is off</span>
+                </div>
+                <div class="st-cam-controls">
+                  <button type="button" class="st-icon-btn ${S.micOn ? '' : 'off'}" id="lobbyMicBtn" title="Toggle Microphone">${S.micOn ? '&#127908;' : '&#128263;'}</button>
+                  <button type="button" class="st-icon-btn ${S.camOn ? '' : 'off'}" id="lobbyCamBtn" title="Toggle Camera">${S.camOn ? '&#127909;' : '&#128683;'}</button>
+                </div>
+              </div>
+
+              <div class="st-lobby-card">
+                <span class="st-pill ${assignedId ? 'live' : ''}">${assignedId ? 'Assigned Interview Ready' : 'Ready to Practice'}</span>
+                <h1>${assignedId ? esc(S.form.role) : 'Join Live AI Interview'}</h1>
+                <p>${assignedId
+                  ? `${S.form.company ? esc(S.form.company) + ' &middot; ' : ''}${esc(S.form.roundType)}${S.form.dueDate ? ' &middot; Due ' + esc(S.form.dueDate) : ''}`
+                  : 'Real-time voice conversation powered by Gemini Live. Speak naturally, interrupt anytime, and receive an instant AI scorecard.'}</p>
+
+                <div class="st-grid-2">
+                  <div class="st-field">
+                    <label class="st-label">Candidate Name</label>
+                    <input id="lobName" class="st-input" value="${esc(S.form.candidateName)}" ${isLockedRole ? 'readonly' : ''} placeholder="Your name" />
+                  </div>
+                  <div class="st-field">
+                    <label class="st-label">Target Role *</label>
+                    <input id="lobRole" class="st-input" value="${esc(S.form.role)}" ${isLockedRole ? 'readonly' : ''} placeholder="e.g., Data Engineer" />
+                  </div>
+                </div>
+
+                <div class="st-grid-2">
+                  <div class="st-field">
+                    <label class="st-label">Company / Client</label>
+                    <input id="lobCompany" class="st-input" value="${esc(S.form.company)}" ${isLockedRole ? 'readonly' : ''} placeholder="Optional" />
+                  </div>
+                  <div class="st-field">
+                    <label class="st-label">Round Type</label>
+                    <select id="lobRound" class="st-select" ${isLockedRole ? 'disabled' : ''}>
+                      ${['Technical Screening', 'HR Screening', 'Client Interview', 'Behavioral / Leadership'].map((r) => `<option value="${r}" ${S.form.roundType === r ? 'selected' : ''}>${r}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+
+                ${!isLockedRole ? `
+                <div class="st-field">
+                  <label class="st-label">Job Description (Optional — sharpens questions)</label>
+                  <textarea id="lobJd" class="st-textarea" placeholder="Paste JD here...">${esc(S.form.jdText)}</textarea>
+                </div>` : ''}
+
+                <div class="st-field">
+                  <label class="st-label">Choose AI Interviewer Voice</label>
+                  <div class="st-persona-grid">
+                    ${S.personas.map((p) => `
+                      <button type="button" class="st-persona-opt ${S.persona === p.id ? 'active' : ''}" data-p="${esc(p.id)}">
+                        <strong>${esc(p.label)}</strong>
+                        <span>${esc(p.desc)}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;">
+                  <button type="button" class="st-btn st-btn-primary" id="joinLiveBtn" style="flex:1;padding:12px 18px;font-size:0.9rem;">&#127908; Join Live Interview &rarr;</button>
+                  <button type="button" class="st-btn" id="openClassicBtn">Classic Q&amp;A</button>
+                </div>
+              </div>
+            </div>
+          `;
+          attachCamTo('lobbyVideo');
+
+          document.getElementById('lobbyMicBtn').addEventListener('click', () => {
+            S.micOn = !S.micOn;
+            render();
+          });
+          document.getElementById('lobbyCamBtn').addEventListener('click', async () => {
+            S.camOn = !S.camOn;
+            await ensureCamera();
+            attachCamTo('lobbyVideo');
+            render();
+          });
+          root.querySelectorAll('.st-persona-opt').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              S.persona = btn.dataset.p;
+              root.querySelectorAll('.st-persona-opt').forEach((b) => b.classList.toggle('active', b.dataset.p === S.persona));
+            });
+          });
+          const syncForm = () => {
+            const n = document.getElementById('lobName');
+            const r = document.getElementById('lobRole');
+            const c = document.getElementById('lobCompany');
+            const rd = document.getElementById('lobRound');
+            const jd = document.getElementById('lobJd');
+            if (n) S.form.candidateName = n.value.trim();
+            if (r) S.form.role = r.value.trim();
+            if (c) S.form.company = c.value.trim();
+            if (rd) S.form.roundType = rd.value;
+            if (jd) S.form.jdText = jd.value.trim();
+          };
+          document.getElementById('joinLiveBtn').addEventListener('click', () => {
+            syncForm();
+            if (!S.form.role) { Ascenso.showToast('Please enter a Target Role first.', 'error'); return; }
+            if (!S.liveEnabled) { startClassicMode(); return; }
+            startLiveSession();
+          });
+          document.getElementById('openClassicBtn').addEventListener('click', () => {
+            syncForm();
+            if (!S.form.role) { Ascenso.showToast('Please enter a Target Role first.', 'error'); return; }
+            startClassicMode();
+          });
+          return;
+        }
+
+        if (S.phase === 'live') {
+          const p = personaInfo();
+          root.innerHTML = `
+            <div class="st-room ${S.drawerOpen ? '' : 'no-drawer'}" id="stRoom">
+              <section class="st-stage">
+                <div class="st-ai-nametag">
+                  <span class="st-brand-dot"></span>
+                  <div>
+                    <strong>${esc(p.label)} &middot; AI Interviewer</strong>
+                    <span>${esc(S.form.roundType)}</span>
+                  </div>
+                </div>
+
+                <canvas id="orbCanvas" class="st-orb-canvas"></canvas>
+                <div class="st-state-chip" id="orbStateChip">Connecting Live Voice...</div>
+
+                <div class="st-caption-bar ${S.captionsOn ? '' : 'hidden'}" id="liveCaptionBar">
+                  <div class="st-caption-who">${esc(p.label)} (AI)</div>
+                  Starting live voice session...
+                </div>
+
+                <div class="st-pip">
+                  <video id="pipVideo" autoplay playsinline muted></video>
+                  <div class="st-cam-fallback" style="gap:4px;">
+                    <div class="st-monogram" style="width:46px;height:46px;font-size:1rem;">${esc(initials(S.form.candidateName))}</div>
+                  </div>
+                  <div class="st-pip-label">${esc(S.form.candidateName || 'You')}</div>
+                </div>
+              </section>
+
+              <aside class="st-drawer">
+                <div class="st-drawer-tabs">
+                  <button type="button" class="st-dtab ${S.drawerTab === 'transcript' ? 'active' : ''}" data-t="transcript">Live Transcript</button>
+                  <button type="button" class="st-dtab ${S.drawerTab === 'info' ? 'active' : ''}" data-t="info">Role &amp; JD</button>
+                </div>
+                <div class="st-drawer-body" id="drawerTranscript">
+                  ${S.drawerTab === 'info' ? `
+                    <div style="font-size:0.84rem;line-height:1.6;">
+                      <div style="margin-bottom:10px;"><strong style="color:var(--st-cyan);">Role:</strong> ${esc(S.form.role)}</div>
+                      ${S.form.company ? `<div style="margin-bottom:10px;"><strong style="color:var(--st-cyan);">Company:</strong> ${esc(S.form.company)}</div>` : ''}
+                      <div style="margin-bottom:10px;"><strong style="color:var(--st-cyan);">Round:</strong> ${esc(S.form.roundType)}</div>
+                      <div><strong style="color:var(--st-cyan);">Job Description:</strong><div style="color:var(--st-sub);white-space:pre-wrap;margin-top:6px;font-size:0.79rem;">${esc(S.form.jdText || 'No JD provided.')}</div></div>
+                    </div>` : ''}
+                </div>
+                <form class="st-drawer-input" id="drawerTextForm">
+                  <input id="drawerTextInput" class="st-input" placeholder="Type a note or code snippet..." />
+                  <button type="submit" class="st-btn st-btn-primary" style="padding:8px 12px;">Send</button>
+                </form>
+              </aside>
+            </div>
+
+            <div class="st-dock">
+              <button type="button" class="st-dock-btn ${S.micOn ? '' : 'off'}" id="dockMicBtn">${S.micOn ? '&#127908;' : '&#128263;'} <span class="lbl">${S.micOn ? 'Mute' : 'Unmute'}</span></button>
+              <button type="button" class="st-dock-btn ${S.camOn ? '' : 'off'}" id="dockCamBtn">${S.camOn ? '&#127909;' : '&#128683;'} <span class="lbl">Cam</span></button>
+              <button type="button" class="st-dock-btn ${S.captionsOn ? 'active' : ''}" id="dockCapBtn">CC <span class="lbl">Captions</span></button>
+              <button type="button" class="st-dock-btn ${S.drawerOpen ? 'active' : ''}" id="dockDrawerBtn">&#128172; <span class="lbl">Transcript</span></button>
+              <button type="button" class="st-dock-end" id="endCallBtn">End &amp; Score</button>
+            </div>
+          `;
+
+          const micLbl = document.querySelector('#dockMicBtn .lbl');
+          if (micLbl) micLbl.textContent = S.micOn ? 'Mute' : 'Unmute';
+          attachCamTo('pipVideo');
+          startOrbVisualizer(document.getElementById('orbCanvas'));
+          if (S.drawerTab === 'transcript') updateTranscriptAndCaptions();
+
+          document.getElementById('dockMicBtn').addEventListener('click', (e) => {
+            S.micOn = !S.micOn;
+            e.currentTarget.classList.toggle('off', !S.micOn);
+            e.currentTarget.innerHTML = `${S.micOn ? '&#127908;' : '&#128263;'} <span class="lbl">${S.micOn ? 'Mute' : 'Unmute'}</span>`;
+          });
+          document.getElementById('dockCamBtn').addEventListener('click', async (e) => {
+            S.camOn = !S.camOn;
+            await ensureCamera();
+            attachCamTo('pipVideo');
+            e.currentTarget.classList.toggle('off', !S.camOn);
+            e.currentTarget.innerHTML = `${S.camOn ? '&#127909;' : '&#128683;'} <span class="lbl">Cam</span>`;
+          });
+          document.getElementById('dockCapBtn').addEventListener('click', (e) => {
+            S.captionsOn = !S.captionsOn;
+            e.currentTarget.classList.toggle('active', S.captionsOn);
+            document.getElementById('liveCaptionBar')?.classList.toggle('hidden', !S.captionsOn);
+          });
+          document.getElementById('dockDrawerBtn').addEventListener('click', (e) => {
+            S.drawerOpen = !S.drawerOpen;
+            e.currentTarget.classList.toggle('active', S.drawerOpen);
+            document.getElementById('stRoom')?.classList.toggle('no-drawer', !S.drawerOpen);
+          });
+          root.querySelectorAll('.st-dtab').forEach((t) => {
+            t.addEventListener('click', () => { S.drawerTab = t.dataset.t; render(); });
+          });
+          document.getElementById('drawerTextForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const inp = document.getElementById('drawerTextInput');
+            const txt = inp.value.trim();
+            if (!txt || !S.ws || S.ws.readyState !== 1) return;
+            inp.value = '';
+            finalizeSpeaker('ai');
+            pushTranscript('candidate', txt);
+            finalizeSpeaker('candidate');
+            S.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: txt }] }], turnComplete: true } }));
+            setOrbMode('thinking');
+          });
+          document.getElementById('endCallBtn').addEventListener('click', endAndScore);
+          return;
+        }
+
+        if (S.phase === 'classic' && S.classic) {
+          const qs = S.classic.questions || [];
+          const q = qs[S.qIdx];
+          const ev = S.currentEval;
+          root.innerHTML = `
+            <div class="st-report">
+              <div class="st-report-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+                  <div>
+                    <span class="st-pill live">Question ${S.qIdx + 1} / ${qs.length} &middot; ${esc(q.category)}</span>
+                    <h2 style="margin-top:10px;font-size:1.25rem;line-height:1.45;">${esc(q.prompt)}</h2>
+                    <p style="font-size:0.82rem;color:var(--st-sub);margin-top:6px;">Tip: ${esc(q.tip)}</p>
+                  </div>
+                  <button type="button" class="st-btn" id="classicExitBtn">Exit</button>
+                </div>
+                ${!ev ? `
+                  <textarea id="classicAnsBox" class="st-textarea" style="min-height:150px;" placeholder="Speak with Mic or type your answer (50–150 words, STAR method)..."></textarea>
+                  <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
+                    <button type="button" class="st-btn st-btn-primary" id="classicSubBtn">Submit &amp; Score</button>
+                    ${SpeechRec ? `<button type="button" class="st-btn" id="classicMicBtn">&#127908; Speak</button>` : ''}
+                    <button type="button" class="st-btn" id="classicSkipBtn">Skip</button>
+                  </div>
+                ` : `
+                  <div style="background:rgba(255,255,255,0.04);border:1px solid var(--st-border);border-radius:14px;padding:16px;margin-top:12px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                      <strong style="font-size:1.1rem;color:var(--st-cyan);">Score: ${ev.score}/100</strong>
+                      <button type="button" class="st-btn st-btn-primary" id="classicNextBtn">${S.qIdx + 1 < qs.length ? 'Next Question &rarr;' : 'Finish &amp; Save Report'}</button>
+                    </div>
+                    ${ev.strengths.length ? `<p style="font-size:0.84rem;color:#6ee7b7;margin-top:8px;">${ev.strengths.map(esc).join(' ')}</p>` : ''}
+                    ${ev.improvements.length ? `<p style="font-size:0.84rem;color:#fcd34d;margin-top:6px;">${ev.improvements.map(esc).join(' ')}</p>` : ''}
+                  </div>
+                `}
+              </div>
+            </div>
+          `;
+          document.getElementById('classicExitBtn').addEventListener('click', () => { S.phase = 'lobby'; render(); });
+          if (!ev) {
+            try { window.speechSynthesis?.cancel(); const u = new SpeechSynthesisUtterance(q.prompt); window.speechSynthesis?.speak(u); } catch {}
+            const sendAns = async (ans) => {
+              const r = await Ascenso.api('/api/mock-interview/evaluate-answer', { method: 'POST', body: { question: q, answer: ans, jdKeywords: S.classic.jdKeywords } });
+              S.answers.push({ questionId: q.id, answer: ans });
+              S.currentEval = r.evaluation;
+              render();
+            };
+            document.getElementById('classicSubBtn').addEventListener('click', () => sendAns(document.getElementById('classicAnsBox').value.trim()));
+            document.getElementById('classicSkipBtn').addEventListener('click', () => sendAns(''));
+            const mb = document.getElementById('classicMicBtn');
+            if (mb && SpeechRec) {
+              let rec = null;
+              mb.addEventListener('click', () => {
+                if (rec) { try { rec.stop(); } catch {} rec = null; mb.textContent = '🎤 Speak'; return; }
+                rec = new SpeechRec(); rec.lang = 'en-IN'; rec.continuous = true; rec.interimResults = true;
+                const box = document.getElementById('classicAnsBox');
+                const base = box.value.trim();
+                rec.onresult = (e) => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' '; box.value = `${base ? base + ' ' : ''}${t.trim()}`; };
+                mb.textContent = 'Stop Mic';
+                try { rec.start(); } catch {}
+              });
+            }
+          } else {
+            document.getElementById('classicNextBtn').addEventListener('click', async () => {
+              if (S.qIdx + 1 < qs.length) { S.qIdx += 1; S.currentEval = null; render(); return; }
+              const rep = await Ascenso.api('/api/mock-interview/complete', {
+                method: 'POST',
+                body: { ...S.classic, answers: S.answers, durationSeconds: Math.round((Date.now() - S.startedAt) / 1000) },
+              });
+              S.report = rep;
+              S.phase = 'report';
+              render();
+            });
+          }
+          return;
+        }
+
+        if (S.phase === 'report' && S.report) {
+          const r = S.report;
+          const vClass = (r.verdict === 'Strong Hire' || r.verdict === 'Interview Ready') ? 'live' : (r.verdict === 'Almost Ready' ? 'warn' : 'rec');
+          root.innerHTML = `
+            <div class="st-report">
+              <div class="st-report-card" style="display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+                  <div class="st-score-ring" style="--p:${r.overallScore};"><span>${r.overallScore}%</span></div>
+                  <div>
+                    <span class="st-pill ${vClass}">${esc(r.verdict)}</span>
+                    ${r.aiEngine ? `<span class="st-pill" style="margin-left:6px;">${esc(r.aiEngine)}</span>` : ''}
+                    <h1 style="font-size:1.5rem;margin-top:8px;">${esc(r.candidateName)} &mdash; ${esc(r.jobRole)}</h1>
+                    <p style="font-size:0.84rem;color:var(--st-sub);">${r.companyName ? esc(r.companyName) + ' &middot; ' : ''}${r.roundType ? esc(r.roundType) + ' &middot; ' : ''}Duration ${fmtSec(r.durationSeconds)}</p>
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="st-btn" onclick="window.print()">Print / PDF</button>
+                  <a href="${backDashBtn.href}" class="st-btn st-btn-primary">Done &rarr; Dashboard</a>
+                </div>
+              </div>
+
+              <div class="st-metrics-grid">
+                <div class="st-metric-box"><span class="st-label">Technical / JD</span><strong style="font-size:1.4rem;">${r.technicalScore}%</strong><div class="st-bar"><i style="width:${r.technicalScore}%;"></i></div></div>
+                <div class="st-metric-box"><span class="st-label">Communication</span><strong style="font-size:1.4rem;">${r.communicationScore}%</strong><div class="st-bar"><i style="width:${r.communicationScore}%;"></i></div></div>
+                <div class="st-metric-box"><span class="st-label">Clarity / STAR</span><strong style="font-size:1.4rem;">${r.clarityScore}%</strong><div class="st-bar"><i style="width:${r.clarityScore}%;"></i></div></div>
+              </div>
+
+              <div class="st-report-card">
+                <h3 style="margin-bottom:8px;">AI Hiring Summary</h3>
+                <p style="color:#cbd5e1;font-size:0.9rem;line-height:1.6;">${esc(r.summaryFeedback)}</p>
+                <div class="st-grid-2" style="margin-top:16px;">
+                  <div style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:12px;padding:14px;">
+                    <strong style="color:#6ee7b7;font-size:0.84rem;">Strengths</strong>
+                    <ul style="margin:6px 0 0;padding-left:18px;font-size:0.82rem;color:#d1fae5;line-height:1.6;">
+                      ${(r.strengths || []).length ? r.strengths.map((x) => `<li>${esc(x)}</li>`).join('') : '<li>Completed interview session.</li>'}
+                    </ul>
+                  </div>
+                  <div style="background:rgba(244,63,94,0.1);border:1px solid rgba(244,63,94,0.3);border-radius:12px;padding:14px;">
+                    <strong style="color:#fda4af;font-size:0.84rem;">Gaps / Red Flags</strong>
+                    <ul style="margin:6px 0 0;padding-left:18px;font-size:0.82rem;color:#ffe4e6;line-height:1.6;">
+                      ${(r.redFlags || []).length ? r.redFlags.map((x) => `<li>${esc(x)}</li>`).join('') : '<li>No major red flags flagged.</li>'}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+
+              ${(r.transcript || []).length ? `
+                <div class="st-report-card">
+                  <h3 style="margin-bottom:12px;">Full Live Conversation Transcript</h3>
+                  <div style="display:flex;flex-direction:column;gap:8px;max-height:380px;overflow-y:auto;">
+                    ${r.transcript.map((t) => `
+                      <div class="st-msg ${t.speaker === 'ai' ? 'ai' : 'cand'}">
+                        <div class="st-msg-meta">${t.speaker === 'ai' ? esc(personaInfo().label) : esc(r.candidateName)} ${t.ts ? '&middot; ' + esc(t.ts) : ''}</div>
+                        <div>${esc(t.text)}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>` : ''}
+            </div>
+          `;
+        }
+      }
+
+      window.addEventListener('beforeunload', () => cleanupAll(false));
+      boot();
+    })();
+  </script>
+</body>
+</html>
