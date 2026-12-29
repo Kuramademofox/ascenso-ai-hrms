@@ -48,24 +48,74 @@
 
     .cand-card {
       background: #fff; border: 1px solid rgba(0,0,0,0.06); border-radius: var(--radius-md);
-      padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+      padding: 13px 16px; margin-bottom: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.04);
     }
     .cand-card-head {
       display: flex; justify-content: space-between; align-items: center; gap: 12px;
       flex-wrap: wrap;
     }
+    .cand-controls-right {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0;
+    }
     .cand-assign-select {
-      width: auto; min-width: 195px; padding: 6px 10px; font-size: 0.78rem; flex-shrink: 0;
+      width: auto; min-width: 175px; padding: 6px 10px; font-size: 0.78rem; flex-shrink: 0;
     }
-    .cand-actions-bar {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
-      margin-top: 12px; padding-top: 12px; border-top: 1px solid #efeff4;
+    .cand-icon-strip {
+      display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;
     }
-    @media (max-width: 720px) {
-      .cand-card { padding: 14px; }
+    .cand-icon-btn {
+      position: relative;
+      display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+      min-width: 34px; height: 34px; padding: 0 7px;
+      border-radius: 9px; border: 1px solid transparent;
+      background: transparent; color: #475569;
+      cursor: pointer; text-decoration: none;
+      transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
+    }
+    .cand-icon-btn .material-symbols-rounded { font-size: 19px; line-height: 1; }
+    .cand-icon-btn:hover { background: #f1f5f9; color: #1e1b4b; transform: translateY(-1px); }
+    .cand-icon-btn.accent:hover { background: rgba(79,70,229,0.1); color: #4338ca; }
+    html[data-theme="mila"] .cand-icon-btn.accent:hover { background: rgba(184,44,111,0.1); color: #b82c6f; }
+    .cand-icon-btn.danger:hover { background: #fee2e2; color: #dc2626; }
+    .cand-icon-btn.studio { color: #ea580c; }
+    .cand-icon-btn.studio:hover { background: #ffedd5; color: #c2410c; }
+    .cand-icon-btn.disabled { opacity: 0.35; cursor: default; pointer-events: none; }
+    .cand-icon-btn .ico-count {
+      font-size: 0.68rem; font-weight: 800; line-height: 1;
+      color: var(--indigo-700);
+    }
+    .cand-icon-btn::after {
+      content: attr(data-tip);
+      position: absolute; bottom: calc(100% + 6px); left: 50%;
+      transform: translateX(-50%) translateY(3px);
+      background: #1e1b4b; color: #fff;
+      font-size: 0.66rem; font-weight: 600; white-space: nowrap;
+      padding: 4px 8px; border-radius: 6px;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      z-index: 25;
+    }
+    .cand-icon-btn:hover::after { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .cand-copy-inline {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 24px; height: 24px; border: none; border-radius: 6px;
+      background: transparent; color: #64748b; cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .cand-copy-inline .material-symbols-rounded { font-size: 15px; }
+    .cand-copy-inline:hover { background: #eef2ff; color: #4338ca; }
+    html[data-theme="mila"] .cand-copy-inline:hover { background: #fce7f0; color: #b82c6f; }
+    @media (max-width: 860px) {
       .cand-card-head { flex-direction: column; align-items: stretch; gap: 10px; }
+      .cand-controls-right { justify-content: space-between; width: 100%; }
+      .cand-assign-select { flex: 1; min-width: 150px; }
+    }
+    @media (max-width: 480px) {
+      .cand-card { padding: 12px 13px; }
+      .cand-controls-right { flex-direction: column; align-items: stretch; gap: 8px; }
       .cand-assign-select { width: 100%; min-width: 0; }
-      .cand-actions-bar .btn { font-size: 0.74rem; padding: 6px 10px; }
+      .cand-icon-strip { justify-content: space-between; }
+      .cand-icon-btn::after { display: none; }
     }
     .cand-fields-grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 10px;
@@ -921,28 +971,32 @@
         <article class="cand-card">
           <div class="cand-card-head">
             <div style="min-width:0;flex:1;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <h3 style="margin:0;color:var(--indigo-950);font-size:1rem;">${Ascenso.escapeHtml(c.full_name)}</h3>
-                <button type="button" class="copy-mini-btn" onclick="copyCandField(${c.id}, 'full_name', 'Name')">Copy</button>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <h3 style="margin:0;color:var(--indigo-950);font-size:0.98rem;">${Ascenso.escapeHtml(c.full_name)}</h3>
+                <button type="button" class="cand-copy-inline" title="Copy Name" aria-label="Copy Name" onclick="copyCandField(${c.id}, 'full_name', 'Name')"><span class="material-symbols-rounded">content_copy</span></button>
                 ${c.visa_status ? `<span class="badge badge-blue">${Ascenso.escapeHtml(c.visa_status)}</span>` : ''}
                 ${c.assigned_recruiter_name
                   ? `<span class="badge badge-green">${Ascenso.escapeHtml(c.assigned_recruiter_name)}</span>`
                   : '<span class="badge badge-amber">Unassigned</span>'}
               </div>
-              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:3px;word-break:break-word;">${Ascenso.escapeHtml(c.email)}${c.city || c.state ? ' &bull; ' + Ascenso.escapeHtml([c.city, c.state].filter(Boolean).join(', ')) : ''}</div>
+              <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;word-break:break-word;">${Ascenso.escapeHtml(c.email)}${c.city || c.state ? ' &bull; ' + Ascenso.escapeHtml([c.city, c.state].filter(Boolean).join(', ')) : ''}</div>
             </div>
-            <select class="form-select cand-assign-select" aria-label="Assign Recruiter" onchange="assignCandidateRecruiter(${c.id}, this.value)">${recOpts(c.assigned_recruiter_id)}</select>
-          </div>
-          <div class="cand-actions-bar">
-            ${c.latest_resume_app_id
-              ? `<a class="btn btn-blue btn-sm" href="/api/applications/${c.latest_resume_app_id}/resume" title="Download ${Ascenso.escapeHtml(c.latest_resume_name || 'latest resume')}">Download Resume</a>
-                 ${Number(c.resume_count || 0) > 1 ? `<button type="button" class="btn btn-outline-dark btn-sm" onclick="openCandidateResumes(${c.id})">All Resumes (${c.resume_count})</button>` : `<button type="button" class="btn btn-outline-dark btn-sm" onclick="viewAdminSubResume(${c.latest_resume_app_id})">Preview</button>`}`
-              : `<span class="badge badge-slate" style="font-size:0.68rem;">No Resume</span>`}
-            <button type="button" class="btn btn-outline-dark btn-sm" onclick="toggleExpandCand(${c.id})">${isOpen ? 'Hide Details' : 'Details &amp; Copy'}</button>
-            <button type="button" class="btn btn-outline-dark btn-sm" onclick="copyAllCandidate(${c.id})">Copy All</button>
-            <button type="button" class="btn btn-blue btn-sm" onclick="openCandidateModal(${c.id})">Edit</button>
-            <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteCandidate(${c.id})">Delete</button>
-            <button type="button" class="btn btn-orange btn-sm" onclick="openCandidateStudio(${c.id})">Interview Studio</button>
+            <div class="cand-controls-right">
+              <select class="form-select cand-assign-select" aria-label="Assign Recruiter" onchange="assignCandidateRecruiter(${c.id}, this.value)">${recOpts(c.assigned_recruiter_id)}</select>
+              <div class="cand-icon-strip">
+                ${c.latest_resume_app_id
+                  ? `<a class="cand-icon-btn accent" href="/api/applications/${c.latest_resume_app_id}/resume" data-tip="Download Resume" aria-label="Download Resume"><span class="material-symbols-rounded">download</span></a>
+                     ${Number(c.resume_count || 0) > 1
+                       ? `<button type="button" class="cand-icon-btn accent" onclick="openCandidateResumes(${c.id})" data-tip="All Resumes (${c.resume_count})" aria-label="All Resumes (${c.resume_count})"><span class="material-symbols-rounded">folder_open</span><span class="ico-count">${c.resume_count}</span></button>`
+                       : `<button type="button" class="cand-icon-btn accent" onclick="viewAdminSubResume(${c.latest_resume_app_id})" data-tip="Preview Resume" aria-label="Preview Resume"><span class="material-symbols-rounded">visibility</span></button>`}`
+                  : `<span class="cand-icon-btn disabled" data-tip="No Resume" aria-label="No Resume"><span class="material-symbols-rounded">draft</span></span>`}
+                <button type="button" class="cand-icon-btn accent" onclick="toggleExpandCand(${c.id})" data-tip="${isOpen ? 'Hide Details' : 'Details & Copy'}" aria-label="${isOpen ? 'Hide Details' : 'Details & Copy'}"><span class="material-symbols-rounded">${isOpen ? 'expand_less' : 'expand_more'}</span></button>
+                <button type="button" class="cand-icon-btn accent" onclick="copyAllCandidate(${c.id})" data-tip="Copy All" aria-label="Copy All"><span class="material-symbols-rounded">content_copy</span></button>
+                <button type="button" class="cand-icon-btn accent" onclick="openCandidateModal(${c.id})" data-tip="Edit" aria-label="Edit"><span class="material-symbols-rounded">edit</span></button>
+                <button type="button" class="cand-icon-btn danger" onclick="deleteCandidate(${c.id})" data-tip="Delete" aria-label="Delete"><span class="material-symbols-rounded">delete</span></button>
+                <button type="button" class="cand-icon-btn studio" onclick="openCandidateStudio(${c.id})" data-tip="Interview Studio" aria-label="Interview Studio"><span class="material-symbols-rounded">graphic_eq</span></button>
+              </div>
+            </div>
           </div>
           ${isOpen ? `<div class="cand-fields-grid" style="margin-top:14px;padding-top:14px;border-top:1px solid #efeff4;">
             ${candFieldBox(c.id, 'email', 'Email', c.email)}
