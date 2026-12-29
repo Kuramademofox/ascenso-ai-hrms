@@ -1341,14 +1341,26 @@
           <div class="form-group"><label class="form-label">Round Name</label><input id="schRound" class="form-input" required value="Technical Architecture Round" /></div>
           <div class="form-group"><label class="form-label">Date &amp; Time (IST)</label><input id="schTime" class="form-input" required placeholder="2026-12-28 03:30 PM IST" /></div>
           <div class="form-row">
-            <div class="form-group"><label class="form-label">Mode</label><select id="schMode" class="form-select"><option>Google Meet</option><option>Zoom</option><option>In-Person (Hyderabad)</option></select></div>
+            <div class="form-group"><label class="form-label">Mode</label><select id="schMode" class="form-select"><option>Google Meet</option><option>Zoom</option><option>In-Person (Hyderabad)</option><option>Interview Studio</option></select></div>
             <div class="form-group"><label class="form-label">Interviewer(s)</label><input id="schPanel" class="form-input" required value="${Ascenso.escapeHtml(authState.user.full_name)}" /></div>
           </div>
-          <div class="form-group"><label class="form-label">Meeting Link</label><input id="schLink" type="url" class="form-input" placeholder="https://meet.google.com/..." /></div>
+          <div class="form-group"><label class="form-label">Meeting Link</label><input id="schLink" type="url" class="form-input" placeholder="https://meet.google.com/..." /><div id="schStudioHint" style="display:none;font-size:0.74rem;color:var(--indigo-700);margin-top:4px;font-weight:600;">Candidate will get a direct link to the Live AI Interview Studio.</div></div>
           <div class="form-group"><label class="form-label">Notes</label><textarea id="schNotes" class="form-textarea" style="min-height:70px;"></textarea></div>
           <button type="submit" class="btn btn-orange btn-block">Save Interview &amp; Notify Candidate</button>
         </form>
       `);
+      const studioUrl = `${location.origin}/ai-interview.html`;
+      document.getElementById('schMode').addEventListener('change', (ev) => {
+        const linkEl = document.getElementById('schLink');
+        const hintEl = document.getElementById('schStudioHint');
+        const isStudio = ev.target.value === 'Interview Studio';
+        if (hintEl) hintEl.style.display = isStudio ? 'block' : 'none';
+        if (isStudio && (!linkEl.value || linkEl.value.includes('meet.google.com'))) {
+          linkEl.value = studioUrl;
+        } else if (!isStudio && linkEl.value === studioUrl) {
+          linkEl.value = '';
+        }
+      });
       document.getElementById('schedForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         await Ascenso.api('/api/recruiter/interviews', {
