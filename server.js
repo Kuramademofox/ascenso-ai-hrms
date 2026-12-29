@@ -1260,7 +1260,7 @@ async function handleAPI(req, res, url) {
     const atsInput = extractedResumeText || `${fullName} ${currentCompany} ${coverNote} ${experienceYears} years experience`;
     const atsResult = analyzeResume(atsInput, job.description, experienceYears);
 
-    // Forward resume directly to ascensolahari@gmail.com; skip Turso binary blob storage once delivered!
+    // Forward resume directly to careers.ascensoai@gmail.com; skip Turso binary blob storage once delivered!
     let emailedResult = { sent: false, to: getNotifyEmail() };
     if (body.resumeBase64 && body.resumeFileName) {
       emailedResult = await sendResumeEmail({
@@ -2875,7 +2875,7 @@ async function handleAPI(req, res, url) {
         console.log(`[AUTO CANDIDATE ACCOUNT] Created ${effectiveEmail} (${initApproval}) via recruiter add.`);
       }
 
-      // Forward resume directly to ascensolahari@gmail.com; do NOT store binary blob in Turso once delivered!
+      // Forward resume directly to careers.ascensoai@gmail.com; do NOT store binary blob in Turso once delivered!
       let emailedResult = { sent: false, to: getNotifyEmail() };
       if (body.resumeBase64 && body.resumeFileName) {
         emailedResult = await sendResumeEmail({

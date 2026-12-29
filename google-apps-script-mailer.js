@@ -1,15 +1,15 @@
 /**
  * ASCENSO AI — Free Gmail Email Sender (Google Apps Script Web App)
- * Sends interview & AI Interview Studio invite emails directly from ascensolahari@gmail.com
+ * Sends interview & AI Interview Studio invite emails directly from careers.ascensoai@gmail.com
  *
  * SETUP (2 minutes, 100% free, zero passwords needed):
- * 1. Sign in to https://script.google.com as ascensolahari@gmail.com
+ * 1. Sign in to https://script.google.com as careers.ascensoai@gmail.com
  * 2. Click "New project", paste this entire file, and save.
  * 3. (Optional security) Project Settings -> Script Properties -> Add:
  *      MAIL_WEBHOOK_SECRET = <any random secret phrase>
  *    (and add the exact same value to .env and Vercel env vars.)
  * 4. Click "Deploy" -> "New deployment" -> Type: "Web app"
- *      - Execute as: "Me (ascensolahari@gmail.com)"
+ *      - Execute as: "Me (careers.ascensoai@gmail.com)"
  *      - Who has access: "Anyone"
  * 5. Authorize Gmail permission when prompted.
  * 6. Copy the deployed Web App URL (https://script.google.com/macros/s/.../exec)
