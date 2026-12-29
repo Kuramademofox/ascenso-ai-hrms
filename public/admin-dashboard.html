@@ -9,10 +9,10 @@
   <meta name="theme-color" content="#4f46e5" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229j" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,500,0,0&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=20261229k" />
   <style>
-    body { background: var(--bg-page); }
+    body { background-color: var(--bg-page); }
     .sidebar {
       background: var(--bg-sidebar);
       border-right: 1px solid var(--border);
@@ -95,28 +95,29 @@
 
       <nav class="side-nav">
         <div class="side-group-label">Dashboard</div>
-        <button type="button" class="side-btn active" data-view="overview">Overview</button>
-        <button type="button" class="side-btn" data-view="approvals" style="display:flex;justify-content:space-between;align-items:center;">
-          <span>Approvals</span>
+        <button type="button" class="side-btn active" data-view="overview" data-label="Overview"><span class="material-symbols-rounded">dashboard</span><span class="nav-label">Overview</span></button>
+        <button type="button" class="side-btn" data-view="approvals" data-label="Approvals">
+          <span class="material-symbols-rounded">verified_user</span>
+          <span class="nav-label">Approvals</span>
           <span id="pendingBadge" class="badge badge-orange" style="display:none;font-size:0.65rem;padding:2px 7px;">0</span>
         </button>
 
         <div class="side-group-label">Recruitment</div>
-        <button type="button" class="side-btn" data-view="recruiters">Recruiters</button>
-        <button type="button" class="side-btn" data-view="candidates">Candidate Profiles</button>
-        <button type="button" class="side-btn" data-view="submissions">Submissions</button>
-        <button type="button" class="side-btn" data-view="mock-interviews">Interview Studio</button>
-        <button type="button" class="side-btn" data-view="jobs">Job Postings</button>
+        <button type="button" class="side-btn" data-view="recruiters" data-label="Recruiters"><span class="material-symbols-rounded">groups</span><span class="nav-label">Recruiters</span></button>
+        <button type="button" class="side-btn" data-view="candidates" data-label="Candidate Profiles"><span class="material-symbols-rounded">badge</span><span class="nav-label">Candidate Profiles</span></button>
+        <button type="button" class="side-btn" data-view="submissions" data-label="Submissions"><span class="material-symbols-rounded">inbox</span><span class="nav-label">Submissions</span></button>
+        <button type="button" class="side-btn" data-view="mock-interviews" data-label="Interview Studio"><span class="material-symbols-rounded">graphic_eq</span><span class="nav-label">Interview Studio</span></button>
+        <button type="button" class="side-btn" data-view="jobs" data-label="Job Postings"><span class="material-symbols-rounded">work</span><span class="nav-label">Job Postings</span></button>
 
         <div class="side-group-label">Team &amp; System</div>
-        <button type="button" class="side-btn" data-view="users">All Users</button>
-        <button type="button" class="side-btn" data-view="hrms">HRMS &amp; Leaves</button>
-        <button type="button" class="side-btn" data-view="activity">Sessions</button>
-        <button type="button" class="side-btn" data-view="security">Security (2FA)</button>
+        <button type="button" class="side-btn" data-view="users" data-label="All Users"><span class="material-symbols-rounded">manage_accounts</span><span class="nav-label">All Users</span></button>
+        <button type="button" class="side-btn" data-view="hrms" data-label="HRMS &amp; Leaves"><span class="material-symbols-rounded">event_available</span><span class="nav-label">HRMS &amp; Leaves</span></button>
+        <button type="button" class="side-btn" data-view="activity" data-label="Sessions"><span class="material-symbols-rounded">schedule</span><span class="nav-label">Sessions</span></button>
+        <button type="button" class="side-btn" data-view="security" data-label="Security (2FA)"><span class="material-symbols-rounded">shield</span><span class="nav-label">Security (2FA)</span></button>
 
         <div class="side-group-label">Switch Portal</div>
-        <a href="/recruiter-dashboard.html" class="side-btn" style="border:1px solid #e4e4df;margin-top:4px;">Recruiter ATS &rarr;</a>
-        <a href="/candidate-dashboard.html" class="side-btn" style="border:1px solid #e4e4df;margin-top:4px;">Candidate Portal &rarr;</a>
+        <a href="/recruiter-dashboard.html" class="side-btn" style="border:1px solid rgba(255,255,255,0.22);margin-top:4px;"><span class="material-symbols-rounded">assignment_ind</span><span class="nav-label">Recruiter ATS &rarr;</span></a>
+        <a href="/candidate-dashboard.html" class="side-btn" style="border:1px solid rgba(255,255,255,0.22);margin-top:4px;"><span class="material-symbols-rounded">person</span><span class="nav-label">Candidate Portal &rarr;</span></a>
       </nav>
 
       <div class="sidebar-bottom">
