@@ -26,6 +26,7 @@ const { analyzeResume } = require('./lib/ats');
 const { extractTextFromBuffer, extractTextFromFile } = require('./lib/resumeParser');
 const { getNotifyEmail, sendResumeEmail, sendOtpEmail } = require('./lib/mailer');
 const { generateMockQuestions, evaluateMockAnswer, evaluateMockSession } = require('./lib/mockInterview');
+const { VOICE_PERSONAS, isGeminiConfigured, createEphemeralLiveToken, evaluateLiveTranscript } = require('./lib/geminiLive');
 
 const INCENTIVE_PER_SUBMISSION_INR = 5500;
 const INCENTIVE_MONTHLY_CAP = 25;
@@ -2708,6 +2709,309 @@ async function handleAPI(req, res, url) {
     const session = await getAuthenticatedSession(req);
     if (!session) return sendJSON(res, 401, { error: 'Please sign in to use AI Mock Interview.' });
 
+    if (method === 'GET' && pathname === '/api/mock-interview/config') {
+      return sendJSON(res, 200, {
+        liveEnabled: isGeminiConfigured(),
+        personas: Object.entries(VOICE_PERSONAS).map(([id, v]) => ({ id, label: v.label, gender: v.gender })),
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/mock-interview/assign') {
+      if (session.role !== 'admin' && session.role !== 'co_admin') {
+        return sendJSON(res, 403, { error: 'Only Admins can assign AI interviews to candidates.' });
+      }
+      const body = await readJSONBody(req);
+      let candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : null;
+      let candidateName = String(body.candidateName || '').trim();
+      let candidateEmail = String(body.candidateEmail || '').trim().toLowerCase();
+      let applicationId = body.applicationId ? Number(body.applicationId) : null;
+      let jobRole = String(body.jobRole || body.role || '').trim();
+      let companyName = String(body.companyName || body.company || '').trim();
+      let experienceYears = Number(body.experienceYears || 0);
+      let jdText = String(body.jdText || '').trim();
+      const roundType = String(body.roundType || 'Technical Screening').trim();
+      const voicePersona = VOICE_PERSONAS[body.voicePersona] ? body.voicePersona : 'Aoede';
+      const dueDate = String(body.dueDate || '').trim();
+
+      if (candidateUserId && (!candidateName || !candidateEmail)) {
+        const cand = await db.prepare('SELECT id, full_name, email, experience_years, job_titles, professional_experience FROM users WHERE id = ?').get(candidateUserId);
+        if (cand) {
+          candidateName = candidateName || cand.full_name;
+          candidateEmail = candidateEmail || String(cand.email || '').toLowerCase();
+          experienceYears = experienceYears || Number(cand.experience_years || 0);
+          if (!jobRole && cand.job_titles) jobRole = String(cand.job_titles).split(',')[0].trim();
+        }
+      }
+      if (applicationId) {
+        const app = await db.prepare(`
+          SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
+                 COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as effective_jd
+          FROM applications a LEFT JOIN jobs j ON j.id = a.job_id WHERE a.id = ?
+        `).get(applicationId);
+        if (app) {
+          candidateUserId = candidateUserId || app.user_id || null;
+          candidateName = candidateName || app.full_name;
+          candidateEmail = candidateEmail || String(app.email || '').toLowerCase();
+          jobRole = jobRole || app.role_title;
+          companyName = companyName || app.current_company || '';
+          experienceYears = experienceYears || Number(app.experience_years || 0);
+          jdText = jdText || app.effective_jd || '';
+        }
+      }
+      if (!candidateName || !jobRole) {
+        return sendJSON(res, 400, { error: 'Candidate and Target Role are required to assign an AI interview.' });
+      }
+      if (!candidateUserId && candidateEmail) {
+        const matchedUser = await db.prepare('SELECT id FROM users WHERE lower(email) = ? LIMIT 1').get(candidateEmail);
+        if (matchedUser) candidateUserId = matchedUser.id;
+      }
+
+      const [ins] = await db.batch([
+        {
+          sql: `INSERT INTO mock_interviews (
+            conducted_by_user_id, conducted_by_role, candidate_user_id, candidate_name, candidate_email,
+            application_id, job_role, company_name, experience_years, jd_text,
+            status, assigned_by_user_id, assigned_by_name, round_type, voice_persona, due_date, ai_engine, verdict
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Assigned', ?, ?, ?, ?, ?, 'gemini-live', 'Pending')`,
+          args: [
+            session.id, session.role, candidateUserId, candidateName, candidateEmail,
+            applicationId, jobRole, companyName, experienceYears, jdText,
+            session.id, session.full_name, roundType, voicePersona, dueDate,
+          ],
+        },
+        {
+          sql: `INSERT INTO notifications (recipient_role, type, title, message, related_user_id)
+                VALUES ('candidate', 'ai_interview', ?, ?, ?)`,
+          args: [
+            `AI Interview Assigned: ${jobRole}`,
+            `${session.full_name} assigned a live ${roundType} AI interview for ${jobRole}${companyName ? ` (${companyName})` : ''}${dueDate ? ` — due ${dueDate}` : ''}.`,
+            candidateUserId,
+          ],
+        },
+      ]);
+
+      return sendJSON(res, 201, {
+        id: ins.lastInsertRowid,
+        status: 'Assigned',
+        candidateName,
+        candidateEmail,
+        jobRole,
+        companyName,
+        roundType,
+        voicePersona,
+        dueDate,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/mock-interview/live/token') {
+      if (!isGeminiConfigured()) {
+        return sendJSON(res, 503, { error: 'GEMINI_API_KEY is not configured on this server yet.' });
+      }
+      const body = await readJSONBody(req);
+      let ctx = {
+        mockInterviewId: body.mockInterviewId ? Number(body.mockInterviewId) : null,
+        candidateName: String(body.candidateName || session.full_name || 'Candidate').trim(),
+        candidateEmail: String(body.candidateEmail || (session.role === 'candidate' ? session.email : '')).trim().toLowerCase(),
+        candidateUserId: body.candidateUserId ? Number(body.candidateUserId) : (session.role === 'candidate' ? session.id : null),
+        applicationId: body.applicationId ? Number(body.applicationId) : null,
+        jobRole: String(body.role || body.jobRole || '').trim(),
+        companyName: String(body.company || body.companyName || '').trim(),
+        experienceYears: Number(body.experienceYears || 0),
+        jdText: String(body.jdText || '').trim(),
+        roundType: String(body.roundType || 'Technical Screening').trim(),
+        voicePersona: VOICE_PERSONAS[body.voicePersona] ? body.voicePersona : 'Aoede',
+      };
+
+      if (ctx.mockInterviewId) {
+        const row = await db.prepare('SELECT * FROM mock_interviews WHERE id = ?').get(ctx.mockInterviewId);
+        if (!row) return sendJSON(res, 404, { error: 'Assigned AI interview not found.' });
+        const isAdmin = session.role === 'admin' || session.role === 'co_admin';
+        const isOwner = row.conducted_by_user_id === session.id;
+        const isCand = row.candidate_user_id === session.id || (row.candidate_email && row.candidate_email.toLowerCase() === session.email.toLowerCase());
+        if (!isAdmin && !isOwner && !isCand && session.role !== 'recruiter') {
+          return sendJSON(res, 403, { error: 'Access denied for this interview.' });
+        }
+        ctx = {
+          ...ctx,
+          candidateName: row.candidate_name,
+          candidateEmail: row.candidate_email,
+          candidateUserId: row.candidate_user_id,
+          applicationId: row.application_id,
+          jobRole: row.job_role,
+          companyName: row.company_name,
+          experienceYears: Number(row.experience_years || 0),
+          jdText: row.jd_text || '',
+          roundType: row.round_type || 'Technical Screening',
+          voicePersona: row.voice_persona || ctx.voicePersona,
+        };
+      } else if (ctx.applicationId) {
+        const app = await db.prepare(`
+          SELECT a.*, COALESCE(NULLIF(a.custom_role, ''), j.title, '') as role_title,
+                 COALESCE(NULLIF(a.custom_jd, ''), j.description, '') as effective_jd
+          FROM applications a LEFT JOIN jobs j ON j.id = a.job_id WHERE a.id = ?
+        `).get(ctx.applicationId);
+        if (app) {
+          ctx.candidateName = ctx.candidateName || app.full_name;
+          ctx.candidateEmail = ctx.candidateEmail || String(app.email || '').toLowerCase();
+          ctx.candidateUserId = ctx.candidateUserId || app.user_id || null;
+          ctx.jobRole = ctx.jobRole || app.role_title;
+          ctx.companyName = ctx.companyName || app.current_company || '';
+          ctx.experienceYears = ctx.experienceYears || Number(app.experience_years || 0);
+          ctx.jdText = ctx.jdText || app.effective_jd || '';
+        }
+      }
+
+      if (!ctx.jobRole) {
+        return sendJSON(res, 400, { error: 'Target Role is required to start a Live AI Interview.' });
+      }
+
+      const live = await createEphemeralLiveToken(ctx);
+      return sendJSON(res, 200, { ...live, context: ctx });
+    }
+
+    if (method === 'POST' && pathname === '/api/mock-interview/live/complete') {
+      const body = await readJSONBody(req);
+      const mockInterviewId = body.mockInterviewId ? Number(body.mockInterviewId) : null;
+      const transcript = Array.isArray(body.transcript) ? body.transcript : [];
+      const durationSeconds = Math.max(0, Math.round(Number(body.durationSeconds || 0)));
+
+      let candidateName = String(body.candidateName || session.full_name || 'Candidate').trim();
+      let candidateEmail = String(body.candidateEmail || (session.role === 'candidate' ? session.email : '')).trim().toLowerCase();
+      let candidateUserId = body.candidateUserId ? Number(body.candidateUserId) : (session.role === 'candidate' ? session.id : null);
+      let applicationId = body.applicationId ? Number(body.applicationId) : null;
+      let jobRole = String(body.jobRole || '').trim();
+      let companyName = String(body.companyName || '').trim();
+      let experienceYears = Number(body.experienceYears || 0);
+      let jdText = String(body.jdText || '').trim();
+      let roundType = String(body.roundType || 'Technical Screening').trim();
+      let voicePersona = VOICE_PERSONAS[body.voicePersona] ? body.voicePersona : 'Aoede';
+
+      let existingRow = null;
+      if (mockInterviewId) {
+        existingRow = await db.prepare('SELECT * FROM mock_interviews WHERE id = ?').get(mockInterviewId);
+        if (existingRow) {
+          candidateName = existingRow.candidate_name;
+          candidateEmail = existingRow.candidate_email;
+          candidateUserId = existingRow.candidate_user_id;
+          applicationId = existingRow.application_id;
+          jobRole = existingRow.job_role;
+          companyName = existingRow.company_name;
+          experienceYears = Number(existingRow.experience_years || 0);
+          jdText = existingRow.jd_text || jdText;
+          roundType = existingRow.round_type || roundType;
+          voicePersona = existingRow.voice_persona || voicePersona;
+        }
+      }
+
+      if (!jobRole) {
+        return sendJSON(res, 400, { error: 'Job role is required to evaluate a live AI interview.' });
+      }
+
+      const evaluation = await evaluateLiveTranscript({
+        candidateName,
+        jobRole,
+        companyName,
+        jdText,
+        roundType,
+        transcript,
+      });
+
+      const completedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      let savedId = mockInterviewId;
+
+      if (existingRow) {
+        await db.batch([
+          {
+            sql: `UPDATE mock_interviews
+                  SET status = 'Completed',
+                      overall_score = ?,
+                      technical_score = ?,
+                      communication_score = ?,
+                      clarity_score = ?,
+                      verdict = ?,
+                      summary_feedback = ?,
+                      duration_seconds = ?,
+                      ai_engine = ?,
+                      transcript_json = ?,
+                      answers_json = ?,
+                      strengths_json = ?,
+                      red_flags_json = ?,
+                      completed_at = ?
+                  WHERE id = ?`,
+            args: [
+              evaluation.overallScore,
+              evaluation.technicalScore,
+              evaluation.communicationScore,
+              evaluation.clarityScore,
+              evaluation.verdict,
+              evaluation.summaryFeedback,
+              durationSeconds,
+              evaluation.aiEngine,
+              JSON.stringify(transcript),
+              JSON.stringify(evaluation.details || []),
+              JSON.stringify(evaluation.strengths || []),
+              JSON.stringify(evaluation.redFlags || []),
+              completedAt,
+              mockInterviewId,
+            ],
+          },
+          {
+            sql: `INSERT INTO notifications (recipient_role, type, title, message, related_user_id)
+                  VALUES ('admin', 'ai_interview_done', ?, ?, ?)`,
+            args: [
+              `AI Interview Completed: ${candidateName}`,
+              `${candidateName} finished ${jobRole} (${roundType}) — Score: ${evaluation.overallScore}% (${evaluation.verdict}).`,
+              candidateUserId,
+            ],
+          },
+        ]);
+      } else {
+        const [ins] = await db.batch([
+          {
+            sql: `INSERT INTO mock_interviews (
+              conducted_by_user_id, conducted_by_role, candidate_user_id, candidate_name, candidate_email,
+              application_id, job_role, company_name, experience_years, jd_text,
+              questions_json, answers_json, overall_score, technical_score, communication_score,
+              clarity_score, verdict, summary_feedback, duration_seconds,
+              status, round_type, voice_persona, ai_engine, transcript_json, strengths_json, red_flags_json, completed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, 'Completed', ?, ?, ?, ?, ?, ?, ?)`,
+            args: [
+              session.id, session.role, candidateUserId, candidateName, candidateEmail,
+              applicationId, jobRole, companyName, experienceYears, jdText,
+              JSON.stringify(evaluation.details || []),
+              evaluation.overallScore,
+              evaluation.technicalScore,
+              evaluation.communicationScore,
+              evaluation.clarityScore,
+              evaluation.verdict,
+              evaluation.summaryFeedback,
+              durationSeconds,
+              roundType,
+              voicePersona,
+              evaluation.aiEngine,
+              JSON.stringify(transcript),
+              JSON.stringify(evaluation.strengths || []),
+              JSON.stringify(evaluation.redFlags || []),
+              completedAt,
+            ],
+          },
+        ]);
+        savedId = ins.lastInsertRowid;
+      }
+
+      return sendJSON(res, 200, {
+        id: savedId,
+        status: 'Completed',
+        candidateName,
+        jobRole,
+        companyName,
+        roundType,
+        durationSeconds,
+        transcript,
+        ...evaluation,
+      });
+    }
+
     if (method === 'POST' && pathname === '/api/mock-interview/start') {
       const body = await readJSONBody(req);
       let jobRole = String(body.role || '').trim();
@@ -2834,44 +3138,40 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/mock-interview/history') {
+      const selCols = `m.id, m.conducted_by_user_id, m.conducted_by_role, m.candidate_user_id, m.candidate_name, m.candidate_email,
+                 m.job_role, m.company_name, m.experience_years, m.overall_score, m.technical_score,
+                 m.communication_score, m.clarity_score, m.verdict, m.duration_seconds, m.status,
+                 m.round_type, m.voice_persona, m.due_date, m.assigned_by_name, m.ai_engine, m.created_at, m.completed_at,
+                 u.full_name as conducted_by_name`;
       let rows = [];
       if (session.role === 'admin' || session.role === 'co_admin') {
         rows = await db.prepare(`
-          SELECT m.id, m.conducted_by_user_id, m.conducted_by_role, m.candidate_name, m.candidate_email,
-                 m.job_role, m.company_name, m.experience_years, m.overall_score, m.technical_score,
-                 m.communication_score, m.clarity_score, m.verdict, m.duration_seconds, m.created_at,
-                 u.full_name as conducted_by_name
+          SELECT ${selCols}
           FROM mock_interviews m
           LEFT JOIN users u ON u.id = m.conducted_by_user_id
-          ORDER BY m.id DESC
-          LIMIT 200
+          ORDER BY CASE WHEN m.status = 'Assigned' THEN 0 ELSE 1 END, m.id DESC
+          LIMIT 250
         `).all();
       } else if (session.role === 'recruiter') {
         rows = await db.prepare(`
-          SELECT m.id, m.conducted_by_user_id, m.conducted_by_role, m.candidate_name, m.candidate_email,
-                 m.job_role, m.company_name, m.experience_years, m.overall_score, m.technical_score,
-                 m.communication_score, m.clarity_score, m.verdict, m.duration_seconds, m.created_at,
-                 u.full_name as conducted_by_name
+          SELECT ${selCols}
           FROM mock_interviews m
           LEFT JOIN users u ON u.id = m.conducted_by_user_id
           WHERE m.conducted_by_user_id = ?
              OR m.candidate_user_id IN (SELECT id FROM users WHERE role = 'candidate' AND assigned_recruiter_id = ?)
              OR lower(m.candidate_email) IN (SELECT lower(email) FROM users WHERE role = 'candidate' AND assigned_recruiter_id = ?)
-          ORDER BY m.id DESC
+          ORDER BY CASE WHEN m.status = 'Assigned' THEN 0 ELSE 1 END, m.id DESC
           LIMIT 200
         `).all(session.id, session.id, session.id);
       } else {
         rows = await db.prepare(`
-          SELECT m.id, m.conducted_by_user_id, m.conducted_by_role, m.candidate_name, m.candidate_email,
-                 m.job_role, m.company_name, m.experience_years, m.overall_score, m.technical_score,
-                 m.communication_score, m.clarity_score, m.verdict, m.duration_seconds, m.created_at,
-                 u.full_name as conducted_by_name
+          SELECT ${selCols}
           FROM mock_interviews m
           LEFT JOIN users u ON u.id = m.conducted_by_user_id
           WHERE m.conducted_by_user_id = ?
              OR m.candidate_user_id = ?
              OR lower(m.candidate_email) = lower(?)
-          ORDER BY m.id DESC
+          ORDER BY CASE WHEN m.status = 'Assigned' THEN 0 ELSE 1 END, m.id DESC
           LIMIT 100
         `).all(session.id, session.id, session.email);
       }
@@ -2912,6 +3212,9 @@ async function handleAPI(req, res, url) {
             ...row,
             questions: JSON.parse(row.questions_json || '[]'),
             details: JSON.parse(row.answers_json || '[]'),
+            transcript: JSON.parse(row.transcript_json || '[]'),
+            strengths: JSON.parse(row.strengths_json || '[]'),
+            redFlags: JSON.parse(row.red_flags_json || '[]'),
           },
         });
       }
