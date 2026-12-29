@@ -361,8 +361,15 @@
     let allAttendance = [];
 
     function switchView(name) {
-      document.querySelectorAll('.side-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+      let activeBtn = null;
+      document.querySelectorAll('.side-btn').forEach((b) => {
+        const isHit = b.dataset.view === name;
+        b.classList.toggle('active', isHit);
+        if (isHit) activeBtn = b;
+      });
       document.querySelectorAll('.tab-view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+      const topTitle = document.getElementById('drawerTopTitle');
+      if (topTitle && activeBtn) topTitle.textContent = activeBtn.dataset.label || activeBtn.textContent.trim();
     }
     window.switchView = switchView;
 
