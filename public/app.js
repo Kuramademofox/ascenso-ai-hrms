@@ -751,6 +751,52 @@ window.Ascenso = (function () {
     setInterval(tick, 15000);
   }
 
+  function mountAnimatedSearch(inputId, wordId, placeholderWrapId, words, triggerBtnId) {
+    const input = document.getElementById(inputId);
+    const wordEl = document.getElementById(wordId);
+    const phWrap = document.getElementById(placeholderWrapId);
+    const triggerBtn = triggerBtnId ? document.getElementById(triggerBtnId) : null;
+    if (!input || !wordEl || !phWrap || !Array.isArray(words) || !words.length) return;
+
+    const syncVisibility = () => {
+      const hasVal = input.value.trim().length > 0;
+      const focused = document.activeElement === input;
+      phWrap.classList.toggle('hidden', hasVal || focused);
+    };
+    input.addEventListener('input', syncVisibility);
+    input.addEventListener('focus', syncVisibility);
+    input.addEventListener('blur', syncVisibility);
+    if (triggerBtn) {
+      triggerBtn.addEventListener('click', () => {
+        input.focus();
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    let currentIdx = Math.floor(Math.random() * words.length);
+    wordEl.textContent = words[currentIdx];
+    syncVisibility();
+
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    setInterval(() => {
+      if (input.value.trim().length > 0 || document.activeElement === input) return;
+      let nextIdx = Math.floor(Math.random() * words.length);
+      if (words.length > 1 && nextIdx === currentIdx) {
+        nextIdx = (currentIdx + 1) % words.length;
+      }
+      currentIdx = nextIdx;
+      wordEl.classList.add('out');
+      setTimeout(() => {
+        wordEl.classList.remove('out');
+        wordEl.classList.add('in-start');
+        wordEl.textContent = words[currentIdx];
+        void wordEl.offsetWidth;
+        wordEl.classList.remove('in-start');
+      }, 240);
+    }, 1750);
+  }
+
   return {
     LOGO_SVG,
     api,
@@ -767,6 +813,7 @@ window.Ascenso = (function () {
     formatIstAndEst,
     istDateTimeToEstLabel,
     mountDualClocks,
+    mountAnimatedSearch,
     wirePasswordToggles,
     readFileAsBase64,
     requireAuth,
