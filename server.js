@@ -1806,12 +1806,18 @@ async function handleAPI(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/admin/hrms/incentives') {
+      if (session.role !== 'admin') {
+        return sendJSON(res, 403, { error: 'Only primary Admin can view payable incentives.' });
+      }
       const month = normalizeMonthParam(url.searchParams.get('month'));
       const report = await buildAdminIncentivesReport(month);
       return sendJSON(res, 200, report);
     }
 
     if (method === 'GET' && pathname === '/api/admin/hrms/incentives/export.csv') {
+      if (session.role !== 'admin') {
+        return sendJSON(res, 403, { error: 'Only primary Admin can export payable incentives.' });
+      }
       const month = normalizeMonthParam(url.searchParams.get('month'));
       const report = await buildAdminIncentivesReport(month);
       return sendCSV(res, `ascenso_attendance_incentives_${month}.csv`, [
@@ -2367,17 +2373,28 @@ async function handleAPI(req, res, url) {
       if (method === 'GET' && pathname === '/api/recruiter/hrms/attendance') {
         const month = normalizeMonthParam(url.searchParams.get('month'));
         const summary = await buildRecruiterAttendanceSummary(session.id, month);
+        if (session.role !== 'admin') {
+          // Strict RBAC: never expose payables, INR rates, or caps to recruiters / co-admins / candidates
+          return sendJSON(res, 200, {
+            month: summary.month,
+            submissions: {
+              total: summary.submissions.total,
+              dailyCounts: summary.submissions.dailyCounts,
+            },
+            attendance: summary.attendance,
+          });
+        }
         return sendJSON(res, 200, summary);
       }
 
       if (method === 'GET' && pathname === '/api/recruiter/hrms/attendance/export.csv') {
         const month = normalizeMonthParam(url.searchParams.get('month'));
         const summary = await buildRecruiterAttendanceSummary(session.id, month);
-        return sendCSV(res, `ascenso_my_attendance_incentive_${month}.csv`, [
+        return sendCSV(res, `ascenso_my_attendance_${month}.csv`, [
           ['Date', 'Status', 'First Login (IST)', 'Last Logout (IST)', 'Shifts', 'Break (sec)', 'Net Work (sec)', 'Submissions'],
           ...summary.attendance.dailyRows.map((d) => [d.date, d.status, d.firstLoginIst, d.lastLogoutIst, d.shiftCount, d.breakSeconds, d.workSeconds, d.submissions]),
           [],
-          ['SUMMARY', month, 'Total Submissions', summary.submissions.total, 'Payable (Cap 25)', summary.submissions.payable, 'Rate (INR)', summary.rateInr, 'Payout (INR)', summary.submissions.payoutInr],
+          ['SUMMARY', month, 'Total Submissions', summary.submissions.total, 'Present Days', summary.attendance.presentDays, 'Leave Days', summary.attendance.leaveDays],
         ]);
       }
     }

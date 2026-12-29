@@ -1328,6 +1328,10 @@
     async function loadAdminIncentives(monthVal) {
       const box = document.getElementById('adminIncentivesContainer');
       if (!box) return;
+      if (authState?.user?.role !== 'admin') {
+        box.innerHTML = '';
+        return;
+      }
       const month = monthVal || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
       try {
         const data = await Ascenso.api(`/api/admin/hrms/incentives?month=${encodeURIComponent(month)}`);
