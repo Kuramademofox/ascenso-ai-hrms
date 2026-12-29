@@ -274,8 +274,9 @@
             <datalist id="dashRoleOptions"></datalist>
           </div>
           <div class="form-group">
-            <label class="form-label" for="dashJdText">Job Description (auto-filled, editable)</label>
-            <textarea id="dashJdText" class="form-textarea" style="min-height:92px;" placeholder="JD fills automatically when you enter or select a role..."></textarea>
+            <label class="form-label" for="dashJdText">Job Description (paste to auto-fill Role &amp; live ATS score)</label>
+            <textarea id="dashJdText" class="form-textarea" style="min-height:92px;" placeholder="Paste JD here — Target Role &amp; ATS score update automatically..."></textarea>
+            <div id="dashJdHint" class="form-hint" style="color:#059669;font-weight:700;display:none;"></div>
           </div>
           <div class="form-group">
             <label class="form-label" for="dashAtsFile">Upload Resume (PDF, DOCX, TXT, or Scanned Image)</label>
@@ -752,6 +753,18 @@
       }
     };
 
+    let dashJdManual = false;
+    let dashAtsTimer = null;
+    let dashAtsSeq = 0;
+
+    function scheduleDashAutoAts(delayMs = 360) {
+      clearTimeout(dashAtsTimer);
+      const hasResume = Boolean(dashUploadedFile || document.getElementById('dashResumeText').value.trim().length >= 25);
+      const hasJd = Boolean(document.getElementById('dashJdText').value.trim().length >= 15);
+      if (!hasResume || !hasJd) return;
+      dashAtsTimer = setTimeout(() => runDashAts({ silent: true }), delayMs);
+    }
+
     document.getElementById('dashAtsFile').addEventListener('change', async (e) => {
       const f = e.target.files[0];
       dashUploadedFile = f || null;
@@ -759,23 +772,53 @@
       if (f && (f.type === 'text/plain' || f.name.endsWith('.txt'))) {
         document.getElementById('dashResumeText').value = await f.text();
       }
+      scheduleDashAutoAts(180);
     });
+    document.getElementById('dashResumeText').addEventListener('paste', () => setTimeout(() => scheduleDashAutoAts(220), 20));
+    document.getElementById('dashResumeText').addEventListener('input', () => scheduleDashAutoAts(550));
 
     function autoFillDashJd() {
       const val = document.getElementById('dashRoleInput').value.trim();
-      if (!val) return;
+      if (!val || dashJdManual) return;
       const exact = jobsCache.find((j) => j.title.toLowerCase() === val.toLowerCase());
       document.getElementById('dashJdText').value = exact ? exact.description : Ascenso.generateJdForRole(val);
+      scheduleDashAutoAts(220);
+    }
+    function applyDashParsedJd() {
+      const raw = document.getElementById('dashJdText').value.trim();
+      const hint = document.getElementById('dashJdHint');
+      if (!raw) {
+        dashJdManual = false;
+        if (hint) hint.style.display = 'none';
+        return;
+      }
+      dashJdManual = true;
+      const parsed = Ascenso.parseJdDetails(raw);
+      const parts = [];
+      if (parsed.role) { document.getElementById('dashRoleInput').value = parsed.role; parts.push(`Role: ${parsed.role}`); }
+      if (parsed.company) parts.push(`Company: ${parsed.company}`);
+      if (parsed.location) parts.push(`Loc: ${parsed.location}`);
+      if (hint) {
+        if (parts.length) { hint.textContent = `Auto-detected from JD → ${parts.join(' • ')}`; hint.style.display = 'block'; }
+        else hint.style.display = 'none';
+      }
+      scheduleDashAutoAts(320);
     }
     document.getElementById('dashRoleInput').addEventListener('change', autoFillDashJd);
     document.getElementById('dashRoleInput').addEventListener('blur', autoFillDashJd);
+    document.getElementById('dashJdText').addEventListener('paste', () => setTimeout(applyDashParsedJd, 20));
+    document.getElementById('dashJdText').addEventListener('input', () => {
+      const v = document.getElementById('dashJdText').value.trim();
+      if (!v) { dashJdManual = false; const h = document.getElementById('dashJdHint'); if (h) h.style.display = 'none'; }
+      else if (v.length > 25) applyDashParsedJd();
+    });
 
-    document.getElementById('dashAtsForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    async function runDashAts({ silent = false } = {}) {
+      const seq = ++dashAtsSeq;
       const roleTitle = document.getElementById('dashRoleInput').value.trim() || 'Custom Role';
       const exact = jobsCache.find((j) => j.title.toLowerCase() === roleTitle.toLowerCase());
       const jdVal = document.getElementById('dashJdText').value.trim() || (exact ? exact.description : Ascenso.generateJdForRole(roleTitle));
-      document.getElementById('dashJdText').value = jdVal;
+      if (!document.getElementById('dashJdText').value.trim()) document.getElementById('dashJdText').value = jdVal;
       try {
         const body = {
           resumeText: document.getElementById('dashResumeText').value,
@@ -786,6 +829,7 @@
           body.fileBase64 = await Ascenso.readFileAsBase64(dashUploadedFile);
         }
         const result = await Ascenso.api('/api/ats/analyze', { method: 'POST', body });
+        if (seq !== dashAtsSeq) return;
         document.getElementById('dashAtsResult').innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
             <div><h3 style="color:var(--navy-900);">${Ascenso.escapeHtml(roleTitle)}</h3><p style="font-size:0.78rem;color:var(--text-muted);">${exact ? Ascenso.escapeHtml(exact.job_code) : 'CUSTOM'} &bull; Parsed: ${Ascenso.escapeHtml(result.parseMethod)} (${result.extractedChars} chars)</p></div>
@@ -802,8 +846,14 @@
           <ul style="font-size:0.8rem;color:var(--text-secondary);padding-left:16px;">${result.suggestions.map((s) => `<li>${Ascenso.escapeHtml(s)}</li>`).join('')}</ul>
         `;
       } catch (err) {
-        Ascenso.showToast(err.message, 'error');
+        if (seq === dashAtsSeq && !silent) Ascenso.showToast(err.message, 'error');
       }
+    }
+
+    document.getElementById('dashAtsForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      clearTimeout(dashAtsTimer);
+      runDashAts({ silent: false });
     });
 
     loadDashboard();

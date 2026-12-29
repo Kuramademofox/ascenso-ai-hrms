@@ -1206,6 +1206,7 @@
               <label for="acResume" class="file-btn">Choose File</label>
               <span class="file-name" id="acResumeName">No file chosen</span>
             </div>
+            <div id="acLiveAtsHint" class="form-hint" style="display:none;margin-top:8px;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #bbf7d0;color:#065f46;font-size:0.78rem;font-weight:700;"></div>
           </div>
           <div style="border-top:1px solid #e2e8f0;margin:14px 0 12px;padding-top:12px;">
             <div style="font-size:0.78rem;font-weight:800;color:var(--indigo-950);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.04em;">
@@ -1358,11 +1359,17 @@
         } else {
           jdHintEl.style.display = 'none';
         }
+        scheduleRecLiveAts(320);
       }
       acJdEl.addEventListener('paste', () => setTimeout(applyParsedJd, 20));
       acJdEl.addEventListener('input', () => {
         if (acJdEl.value.trim().length > 25) applyParsedJd();
-        else if (!acJdEl.value.trim()) { jdHintEl.style.display = 'none'; acJdManuallyEdited = false; }
+        else if (!acJdEl.value.trim()) {
+          jdHintEl.style.display = 'none';
+          acJdManuallyEdited = false;
+          const liveEl = document.getElementById('acLiveAtsHint');
+          if (liveEl) liveEl.style.display = 'none';
+        }
       });
 
       function autoFillRecJd() {
@@ -1370,13 +1377,51 @@
         if (!val || acJdManuallyEdited) return;
         const matched = allJobs.find((j) => j.title.toLowerCase() === val.toLowerCase());
         acJdEl.value = matched ? matched.description : Ascenso.generateJdForRole(val);
+        scheduleRecLiveAts(220);
       }
       acRoleEl.addEventListener('change', autoFillRecJd);
       acRoleEl.addEventListener('blur', autoFillRecJd);
 
+      let recAtsTimer = null;
+      let recAtsSeq = 0;
+      function scheduleRecLiveAts(delayMs = 350) {
+        clearTimeout(recAtsTimer);
+        const liveEl = document.getElementById('acLiveAtsHint');
+        const jdVal = acJdEl.value.trim();
+        if (!acFile || jdVal.length < 15) return;
+        if (liveEl) {
+          liveEl.style.background = '#f8fafc';
+          liveEl.style.borderColor = '#e2e8f0';
+          liveEl.style.color = '#475569';
+          liveEl.textContent = 'Checking live ATS score...';
+          liveEl.style.display = 'block';
+        }
+        recAtsTimer = setTimeout(async () => {
+          const seq = ++recAtsSeq;
+          try {
+            const fileBase64 = await Ascenso.readFileAsBase64(acFile);
+            const r = await Ascenso.api('/api/ats/analyze', {
+              method: 'POST',
+              body: { jobDescription: acJdEl.value.trim(), fileName: acFile.name, fileBase64 },
+            });
+            if (seq !== recAtsSeq || !liveEl) return;
+            const good = r.totalScore >= 75;
+            liveEl.style.background = good ? '#ecfdf5' : '#fffbeb';
+            liveEl.style.borderColor = good ? '#bbf7d0' : '#fde68a';
+            liveEl.style.color = good ? '#065f46' : '#92400e';
+            const topKw = (r.matchedKeywords || []).slice(0, 5).join(', ');
+            liveEl.textContent = `Live ATS: ${r.totalScore}/100${topKw ? ' • Matched: ' + topKw : ''}`;
+          } catch {
+            if (seq === recAtsSeq && liveEl) liveEl.style.display = 'none';
+          }
+        }, delayMs);
+      }
+
       document.getElementById('acResume').addEventListener('change', (e) => {
         acFile = e.target.files[0] || null;
         document.getElementById('acResumeName').textContent = acFile ? acFile.name : 'No file chosen';
+        if (acFile) scheduleRecLiveAts(180);
+        else { const liveEl = document.getElementById('acLiveAtsHint'); if (liveEl) liveEl.style.display = 'none'; }
       });
 
       document.getElementById('addCandForm').addEventListener('submit', async (e) => {
